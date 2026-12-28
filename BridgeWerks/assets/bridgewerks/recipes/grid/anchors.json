@@ -1,0 +1,138 @@
+[
+  {
+    "name": "anchor-primitive",
+    "ingredientPattern": "RAR,FLF,_L_",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "R": {
+        "type": "item",
+        "code": "game:rope"
+      },
+      "A": {
+        "type": "item",
+        "tags": [
+          "tool-axe"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 4
+      },
+      "F": {
+        "type": "item",
+        "code": "game:firewood",
+        "quantity": 2
+      },
+      "L": {
+        "type": "block",
+        "code": "game:log-placed-*-ud"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:anchor-north",
+      "quantity": 2
+    }
+  },
+  {
+    "name": "anchor-reinforced",
+    "ingredientPattern": "NHN,PLP,_L_",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "N": {
+        "type": "item",
+        "code": "game:metalnailsandstrips-*",
+        "quantity": 2
+      },
+      "H": {
+        "type": "item",
+        "tags": [
+          "tool-hammer"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 4
+      },
+      "P": {
+        "type": "item",
+        "code": "game:plank-*",
+        "quantity": 2
+      },
+      "L": {
+        "type": "block",
+        "code": "game:log-placed-*-ud"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:anchor-north",
+      "quantity": 2
+    }
+  },
+  {
+    "ingredientPattern": "_H_,NNN,_I_",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "H": {
+        "type": "item",
+        "tags": [
+          "tool-hammer"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 6
+      },
+      "N": {
+        "type": "item",
+        "code": "game:metalnailsandstrips-*",
+        "quantity": 2
+      },
+      "I": {
+        "type": "item",
+        "code": "game:ingot-iron"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:eyebolt-north",
+      "quantity": 2
+    }
+  },
+  {
+    "ingredientPattern": "NHN,PIP,LLL",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "N": {
+        "type": "item",
+        "code": "game:metalnailsandstrips-*",
+        "quantity": 2
+      },
+      "H": {
+        "type": "item",
+        "tags": [
+          "tool-hammer"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 6
+      },
+      "P": {
+        "type": "item",
+        "code": "game:plank-*",
+        "quantity": 2
+      },
+      "I": {
+        "type": "item",
+        "code": "game:metalplate-iron"
+      },
+      "L": {
+        "type": "block",
+        "code": "game:log-placed-*-ud"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:saddle-north",
+      "quantity": 2
+    }
+  }
+]
