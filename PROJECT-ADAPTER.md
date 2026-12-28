@@ -28,7 +28,7 @@ Applies [Universal AI Task Workflow v4](https://github.com/KennyG1990/Dev/blob/m
 
 - **Protected Paths:** Never modify `%APPDATA%\Vintagestory`. Coordinate before editing shared files in `vs-atlas-core` (preserve any uncommitted WIP from other agents/sessions; keep Atlas Core strictly physics-only). Never commit secrets, personal names, or `vs-live` editor code.
 - **Branching & Releases:** Public GitHub Releases and ModDB uploads require explicit owner authorization (**Red**).
-- **Independent Verification:** Owner (`KennyG1990`) performs final hands-on gameplay feel & release acceptance.
+- **Independent Verification:** Agents own automated, live editor, and independent read-only verification and close verified work directly to `Status: Done` / `Awaiting: Nobody`. Never park work in `Status: Review` or a personal review queue (maintainer retired routine human review gates on 2026-12-28).
 
 ## 4. Resources
 
