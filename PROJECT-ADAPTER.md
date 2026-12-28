@@ -14,7 +14,7 @@ Applies [Universal AI Task Workflow v4](https://github.com/KennyG1990/Dev/blob/m
   - No gameplay slash commands; diegetic piece-by-piece building by hand plus an anchor-feed option to slide planks out across long gaps.
   - Missing/broken planks come from intentional gaps, axe/combat damage, or overload snaps only (no silent seasonal decay/rot).
   - Real `IRope` backing cables so RopeWerks' knife (rope) and chisel + offhand hammer (chain) cut bridge cables natively; protect decked bridge cables from accidental `Ctrl+RMB` coil-up while allowing clean unoccupied dismantle.
-  - Atlas Core `ISpan` work lives on a clean `bridgewerks` branch in `KennyG1990/vs-atlas-core` (pushed to GitHub, separate from uncommitted local `run/hull` WIP) until merged into `hull-physics`.
+  - Atlas Core `ISpan` support is merged into `KennyG1990/vs-atlas-core` `main` (`0.3.0-rc.9+`).
 
 ## 2. Records
 
@@ -33,7 +33,7 @@ Applies [Universal AI Task Workflow v4](https://github.com/KennyG1990/Dev/blob/m
 ## 4. Resources
 
 - **Worktree / Checkout:** `%WORKSPACE%\projects\Mods\Vintage Story\vs-bridgewerks`
-- **Sibling Repos:** `vs-atlas-core` (`hull-physics` worktree), `vs-ropewerks` (`rope-mod`), `vs-horizons-hulls` (optional ship-to-quay test sibling), `vs-live` (editor).
+- **Sibling Repos:** `vs-atlas-core` (`main`), `vs-ropewerks` (`main`), `vs-horizons-hulls` (`main`, optional ship-to-quay test sibling), `vs-live` (editor).
 - **Live Editor Isolation:** Use Vintage Story Editor (`vs-live`) on an isolated port slot (`--api-port` in `47810-47890`) with isolated `--dataPath` under `run/editor/` (gitignored). Lock the Atlas Core `ISpan` API in solo editor/bench tests first (since `vs-live` refuses full rebuilds of a base mod while dependent mods are loaded), then iterate rapidly on `BridgeWerks` with all three mods loaded live.
 
 ## 5. Validation

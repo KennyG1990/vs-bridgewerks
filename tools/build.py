@@ -1,4 +1,4 @@
-"""Compile Atlas Core (bridgewerks branch), RopeWerks, and BridgeWerks, and package clean standalone ZIPs into run/dist.
+"""Compile Atlas Core, RopeWerks, and BridgeWerks from main, and package clean standalone ZIPs into run/dist.
 Zero .cs source files and zero vs-live references enter the release archives."""
 import json, os, shutil, subprocess, sys, zipfile
 from pathlib import Path
@@ -6,9 +6,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 MOD = REPO / "BridgeWerks"
 G = Path(os.environ["APPDATA"]) / "Vintagestory"
-ATLAS_WT = Path(os.environ.get("ATLAS_CORE", REPO.parent / "vs-atlas-core/run/bridgewerks")) / "AtlasCore"
-if not ATLAS_WT.exists():
-    ATLAS_WT = Path(os.environ.get("ATLAS_CORE", REPO.parent / "vs-atlas-core")) / "AtlasCore"
+ATLAS_WT = Path(os.environ.get("ATLAS_CORE", REPO.parent / "vs-atlas-core")) / "AtlasCore"
 ROPEWERKS = Path(os.environ.get("ROPEWERKS", REPO.parent / "vs-ropewerks")) / "RopeWerks"
 
 WORK = REPO / "run/build"
@@ -92,26 +90,14 @@ atlas_dll = compile_mod(
     ATLAS_WT
 )
 
-# Use published origin/rope-mod (v0.1.0-rc.6) if local RopeWerks targets newer unpublished AtlasCore APIs (e.g. RopeTie.Cloth)
 rw_src_root = ROPEWERKS
-rw_dll_attempt_dir = WORK / "rw_clean"
-rw_needs_cloth = "RopeTie.Cloth" in (ROPEWERKS / "src/RopeSystem.cs").read_text("utf-8", errors="ignore")
-atlas_has_cloth_tie = "Cloth" in (ATLAS_WT / "src/Api/IAtlasPhysicsApi.cs").read_text("utf-8", errors="ignore").split("enum RopeTie")[1].split("}")[0]
-if rw_needs_cloth and not atlas_has_cloth_tie:
-    import io, tarfile
-    if rw_dll_attempt_dir.exists():
-        shutil.rmtree(rw_dll_attempt_dir, ignore_errors=True)
-    rw_dll_attempt_dir.mkdir(parents=True, exist_ok=True)
-    arch = subprocess.run(["git", "-C", str(ROPEWERKS.parent), "archive", "origin/rope-mod", "RopeWerks"], capture_output=True)
-    with tarfile.open(fileobj=io.BytesIO(arch.stdout)) as tf:
-        tf.extractall(rw_dll_attempt_dir, filter="data")
-    rw_src_root = rw_dll_attempt_dir / "RopeWerks"
-
 ropes_dll = compile_mod("RopeWerks", rw_src_root / "src", GAME + [atlas_dll], rw_src_root)
 bridge_dll = compile_mod("BridgeWerks", MOD / "src", GAME + [atlas_dll, ropes_dll], MOD)
 
+ver_str = json.loads((MOD / "modinfo.json").read_text("utf-8"))["version"]
 pack(DIST / "atlasphysics.zip", ATLAS_WT, atlas_dll, ATLAS_WT.parent / "LICENSE")
 pack(DIST / "ropewerks.zip", rw_src_root, ropes_dll, ROPEWERKS.parent / "LICENSE")
 pack(DIST / "bridgewerks.zip", MOD, bridge_dll, REPO / "LICENSE")
+pack(DIST / f"BridgeWerks_{ver_str}.zip", MOD, bridge_dll, REPO / "LICENSE")
 
-print("BUILT:", DIST / "atlasphysics.zip", DIST / "ropewerks.zip", DIST / "bridgewerks.zip")
+print("BUILT:", DIST / "atlasphysics.zip", DIST / "ropewerks.zip", DIST / "bridgewerks.zip", DIST / f"BridgeWerks_{ver_str}.zip")
