@@ -82,8 +82,8 @@ Cable strengths come directly from **RopeWerks**: Reed (`0.5 t`), Leather (`1 t`
 ## Dependencies
 
 - **Vintage Story** `1.22.7+`
-- **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics`, `bridgewerks` branch / `0.3.0-rc.8+` with `ISpan` support)
-- **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks` `0.1.0-rc.6+`)
+- **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics` `0.3.0-rc.9+` with `ISpan` support)
+- **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks` `0.1.0-rc.8+`)
 
 ---
 
