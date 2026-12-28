@@ -1,0 +1,1163 @@
+{
+  "textureWidth": 16,
+  "textureHeight": 16,
+  "textures": {
+    "frame": "bridgewerks:block/metal/vermilion",
+    "trim": "bridgewerks:block/metal/vermilion",
+    "core": "bridgewerks:block/metal/vermilion"
+  },
+  "elements": [
+    {
+      "name": "core",
+      "from": [
+        3.6,
+        0.0,
+        3.6
+      ],
+      "to": [
+        12.4,
+        16.0,
+        12.4
+      ],
+      "faces": {
+        "north": {
+          "texture": "#core",
+          "uv": [
+            0,
+            0,
+            8.8,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#core",
+          "uv": [
+            0,
+            0,
+            8.8,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#core",
+          "uv": [
+            0,
+            0,
+            8.8,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#core",
+          "uv": [
+            0,
+            0,
+            8.8,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#core",
+          "uv": [
+            0,
+            0,
+            8.8,
+            8.8
+          ]
+        },
+        "down": {
+          "texture": "#core",
+          "uv": [
+            0,
+            0,
+            8.8,
+            8.8
+          ]
+        }
+      }
+    },
+    {
+      "name": "flange_nw",
+      "from": [
+        1.0,
+        0.0,
+        1.0
+      ],
+      "to": [
+        4.6,
+        16.0,
+        4.6
+      ],
+      "faces": {
+        "north": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            3.6
+          ]
+        },
+        "down": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            3.6
+          ]
+        }
+      }
+    },
+    {
+      "name": "flange_ne",
+      "from": [
+        11.4,
+        0.0,
+        1.0
+      ],
+      "to": [
+        15.0,
+        16.0,
+        4.6
+      ],
+      "faces": {
+        "north": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            3.6
+          ]
+        },
+        "down": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            3.6
+          ]
+        }
+      }
+    },
+    {
+      "name": "flange_sw",
+      "from": [
+        1.0,
+        0.0,
+        11.4
+      ],
+      "to": [
+        4.6,
+        16.0,
+        15.0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            3.6
+          ]
+        },
+        "down": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            3.6
+          ]
+        }
+      }
+    },
+    {
+      "name": "flange_se",
+      "from": [
+        11.4,
+        0.0,
+        11.4
+      ],
+      "to": [
+        15.0,
+        16.0,
+        15.0
+      ],
+      "faces": {
+        "north": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            16
+          ]
+        },
+        "south": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            3.6
+          ]
+        },
+        "down": {
+          "texture": "#frame",
+          "uv": [
+            0,
+            0,
+            3.6,
+            3.6
+          ]
+        }
+      }
+    },
+    {
+      "name": "collar_bot",
+      "from": [
+        0.6,
+        0.0,
+        0.6
+      ],
+      "to": [
+        15.4,
+        2.0,
+        15.4
+      ],
+      "faces": {
+        "north": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            14.8,
+            2.0
+          ]
+        },
+        "south": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            14.8,
+            2.0
+          ]
+        },
+        "east": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            14.8,
+            2.0
+          ]
+        },
+        "west": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            14.8,
+            2.0
+          ]
+        },
+        "up": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            14.8,
+            14.8
+          ]
+        },
+        "down": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            14.8,
+            14.8
+          ]
+        }
+      }
+    },
+    {
+      "name": "collar_mid",
+      "from": [
+        2.2,
+        7.2,
+        2.2
+      ],
+      "to": [
+        13.8,
+        8.8,
+        13.8
+      ],
+      "faces": {
+        "north": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            11.6,
+            1.6
+          ]
+        },
+        "south": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            11.6,
+            1.6
+          ]
+        },
+        "east": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            11.6,
+            1.6
+          ]
+        },
+        "west": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            11.6,
+            1.6
+          ]
+        },
+        "up": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            11.6,
+            11.6
+          ]
+        },
+        "down": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            11.6,
+            11.6
+          ]
+        }
+      }
+    },
+    {
+      "name": "collar_top",
+      "from": [
+        0.6,
+        14.0,
+        0.6
+      ],
+      "to": [
+        15.4,
+        16.0,
+        15.4
+      ],
+      "faces": {
+        "north": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            14.8,
+            2.0
+          ]
+        },
+        "south": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            14.8,
+            2.0
+          ]
+        },
+        "east": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            14.8,
+            2.0
+          ]
+        },
+        "west": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            14.8,
+            2.0
+          ]
+        },
+        "up": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            14.8,
+            14.8
+          ]
+        },
+        "down": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            14.8,
+            14.8
+          ]
+        }
+      }
+    },
+    {
+      "name": "brace_n1",
+      "from": [
+        7.1,
+        1.5,
+        2.2
+      ],
+      "to": [
+        8.9,
+        14.5,
+        3.6
+      ],
+      "faces": {
+        "north": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            13.0
+          ]
+        },
+        "south": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            13.0
+          ]
+        },
+        "east": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            13.0
+          ]
+        },
+        "west": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            13.0
+          ]
+        },
+        "up": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            1.4
+          ]
+        },
+        "down": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            1.4
+          ]
+        }
+      },
+      "rotationOrigin": [
+        8.0,
+        8.0,
+        2.9
+      ],
+      "rotationZ": 34
+    },
+    {
+      "name": "brace_n2",
+      "from": [
+        7.1,
+        1.5,
+        2.2
+      ],
+      "to": [
+        8.9,
+        14.5,
+        3.6
+      ],
+      "faces": {
+        "north": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            13.0
+          ]
+        },
+        "south": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            13.0
+          ]
+        },
+        "east": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            13.0
+          ]
+        },
+        "west": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            13.0
+          ]
+        },
+        "up": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            1.4
+          ]
+        },
+        "down": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            1.4
+          ]
+        }
+      },
+      "rotationOrigin": [
+        8.0,
+        8.0,
+        2.9
+      ],
+      "rotationZ": -34
+    },
+    {
+      "name": "brace_s1",
+      "from": [
+        7.1,
+        1.5,
+        12.4
+      ],
+      "to": [
+        8.9,
+        14.5,
+        13.8
+      ],
+      "faces": {
+        "north": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            13.0
+          ]
+        },
+        "south": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            13.0
+          ]
+        },
+        "east": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            13.0
+          ]
+        },
+        "west": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            13.0
+          ]
+        },
+        "up": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            1.4
+          ]
+        },
+        "down": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            1.4
+          ]
+        }
+      },
+      "rotationOrigin": [
+        8.0,
+        8.0,
+        13.1
+      ],
+      "rotationZ": 34
+    },
+    {
+      "name": "brace_s2",
+      "from": [
+        7.1,
+        1.5,
+        12.4
+      ],
+      "to": [
+        8.9,
+        14.5,
+        13.8
+      ],
+      "faces": {
+        "north": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            13.0
+          ]
+        },
+        "south": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            13.0
+          ]
+        },
+        "east": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            13.0
+          ]
+        },
+        "west": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            13.0
+          ]
+        },
+        "up": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            1.4
+          ]
+        },
+        "down": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            1.4
+          ]
+        }
+      },
+      "rotationOrigin": [
+        8.0,
+        8.0,
+        13.1
+      ],
+      "rotationZ": -34
+    },
+    {
+      "name": "brace_w1",
+      "from": [
+        2.2,
+        1.5,
+        7.1
+      ],
+      "to": [
+        3.6,
+        14.5,
+        8.9
+      ],
+      "faces": {
+        "north": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            13.0
+          ]
+        },
+        "south": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            13.0
+          ]
+        },
+        "east": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            13.0
+          ]
+        },
+        "west": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            13.0
+          ]
+        },
+        "up": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            1.8
+          ]
+        },
+        "down": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            1.8
+          ]
+        }
+      },
+      "rotationOrigin": [
+        2.9,
+        8.0,
+        8.0
+      ],
+      "rotationX": 34
+    },
+    {
+      "name": "brace_w2",
+      "from": [
+        2.2,
+        1.5,
+        7.1
+      ],
+      "to": [
+        3.6,
+        14.5,
+        8.9
+      ],
+      "faces": {
+        "north": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            13.0
+          ]
+        },
+        "south": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            13.0
+          ]
+        },
+        "east": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            13.0
+          ]
+        },
+        "west": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            13.0
+          ]
+        },
+        "up": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            1.8
+          ]
+        },
+        "down": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            1.8
+          ]
+        }
+      },
+      "rotationOrigin": [
+        2.9,
+        8.0,
+        8.0
+      ],
+      "rotationX": -34
+    },
+    {
+      "name": "brace_e1",
+      "from": [
+        12.4,
+        1.5,
+        7.1
+      ],
+      "to": [
+        13.8,
+        14.5,
+        8.9
+      ],
+      "faces": {
+        "north": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            13.0
+          ]
+        },
+        "south": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            13.0
+          ]
+        },
+        "east": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            13.0
+          ]
+        },
+        "west": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            13.0
+          ]
+        },
+        "up": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            1.8
+          ]
+        },
+        "down": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            1.8
+          ]
+        }
+      },
+      "rotationOrigin": [
+        13.1,
+        8.0,
+        8.0
+      ],
+      "rotationX": 34
+    },
+    {
+      "name": "brace_e2",
+      "from": [
+        12.4,
+        1.5,
+        7.1
+      ],
+      "to": [
+        13.8,
+        14.5,
+        8.9
+      ],
+      "faces": {
+        "north": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            13.0
+          ]
+        },
+        "south": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            13.0
+          ]
+        },
+        "east": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            13.0
+          ]
+        },
+        "west": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.8,
+            13.0
+          ]
+        },
+        "up": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            1.8
+          ]
+        },
+        "down": {
+          "texture": "#trim",
+          "uv": [
+            0,
+            0,
+            1.4,
+            1.8
+          ]
+        }
+      },
+      "rotationOrigin": [
+        13.1,
+        8.0,
+        8.0
+      ],
+      "rotationX": -34
+    }
+  ]
+}

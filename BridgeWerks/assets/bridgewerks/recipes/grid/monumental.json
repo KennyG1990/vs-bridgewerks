@@ -1,0 +1,552 @@
+[
+  {
+    "name": "towerpillar-iron",
+    "ingredientPattern": "RHR,PIP,RNR",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "H": {
+        "type": "item",
+        "tags": [
+          "tool-hammer"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 6
+      },
+      "R": {
+        "type": "item",
+        "code": "game:rod-iron"
+      },
+      "P": {
+        "type": "item",
+        "code": "game:metalplate-iron"
+      },
+      "I": {
+        "type": "item",
+        "code": "game:ingot-iron"
+      },
+      "N": {
+        "type": "item",
+        "code": "game:metalnailsandstrips-*",
+        "quantity": 2
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:towerpillar-iron",
+      "quantity": 4
+    }
+  },
+  {
+    "name": "towerpillar-vermilion-clay",
+    "ingredientPattern": "CC,TT",
+    "width": 2,
+    "height": 2,
+    "ingredients": {
+      "C": {
+        "type": "item",
+        "code": "game:clay-red",
+        "quantity": 2
+      },
+      "T": {
+        "type": "block",
+        "code": "bridgewerks:towerpillar-iron"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:towerpillar-vermilion",
+      "quantity": 2
+    }
+  },
+  {
+    "name": "towerpillar-vermilion-cinnabar",
+    "ingredientPattern": "_C_,TTT",
+    "width": 3,
+    "height": 2,
+    "ingredients": {
+      "C": {
+        "type": "item",
+        "code": "game:crushed-cinnabar"
+      },
+      "T": {
+        "type": "block",
+        "code": "bridgewerks:towerpillar-iron"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:towerpillar-vermilion",
+      "quantity": 3
+    }
+  },
+  {
+    "name": "towerpillar-weathered",
+    "ingredientPattern": "RHR,CPC,RNR",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "H": {
+        "type": "item",
+        "tags": [
+          "tool-hammer"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 6
+      },
+      "R": {
+        "type": "item",
+        "code": "game:rod-iron"
+      },
+      "C": {
+        "type": "item",
+        "code": "game:metalplate-copper"
+      },
+      "P": {
+        "type": "item",
+        "code": "game:metalplate-iron"
+      },
+      "N": {
+        "type": "item",
+        "code": "game:metalnailsandstrips-*",
+        "quantity": 2
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:towerpillar-weathered",
+      "quantity": 4
+    }
+  },
+  {
+    "name": "towerpillar-timber",
+    "ingredientPattern": "LAL,PNP,L_L",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "A": {
+        "type": "item",
+        "tags": [
+          "tool-axe"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 5
+      },
+      "L": {
+        "type": "block",
+        "code": "game:log-placed-*-ud"
+      },
+      "P": {
+        "type": "item",
+        "code": "game:plank-*",
+        "quantity": 2
+      },
+      "N": {
+        "type": "item",
+        "code": "game:metalnailsandstrips-*",
+        "quantity": 2
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:towerpillar-timber",
+      "quantity": 4
+    }
+  },
+  {
+    "name": "towerbeam-iron",
+    "ingredientPattern": "PPP,RHR,NNN",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "H": {
+        "type": "item",
+        "tags": [
+          "tool-hammer"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 6
+      },
+      "P": {
+        "type": "item",
+        "code": "game:metalplate-iron"
+      },
+      "R": {
+        "type": "item",
+        "code": "game:rod-iron"
+      },
+      "N": {
+        "type": "item",
+        "code": "game:metalnailsandstrips-*",
+        "quantity": 2
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:towerbeam-iron-north",
+      "quantity": 4
+    }
+  },
+  {
+    "name": "towerbeam-vermilion",
+    "ingredientPattern": "CC,BB",
+    "width": 2,
+    "height": 2,
+    "ingredients": {
+      "C": {
+        "type": "item",
+        "code": "game:clay-red",
+        "quantity": 2
+      },
+      "B": {
+        "type": "block",
+        "code": "bridgewerks:towerbeam-iron-north"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:towerbeam-vermilion-north",
+      "quantity": 2
+    }
+  },
+  {
+    "name": "towerbeam-weathered",
+    "ingredientPattern": "CPC,RHR,NNN",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "H": {
+        "type": "item",
+        "tags": [
+          "tool-hammer"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 6
+      },
+      "C": {
+        "type": "item",
+        "code": "game:metalplate-copper"
+      },
+      "P": {
+        "type": "item",
+        "code": "game:metalplate-iron"
+      },
+      "R": {
+        "type": "item",
+        "code": "game:rod-iron"
+      },
+      "N": {
+        "type": "item",
+        "code": "game:metalnailsandstrips-*",
+        "quantity": 2
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:towerbeam-weathered-north",
+      "quantity": 4
+    }
+  },
+  {
+    "name": "towerbeam-timber",
+    "ingredientPattern": "LLL,PAP,NNN",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "A": {
+        "type": "item",
+        "tags": [
+          "tool-axe"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 5
+      },
+      "L": {
+        "type": "block",
+        "code": "game:log-placed-*-ud"
+      },
+      "P": {
+        "type": "item",
+        "code": "game:plank-*",
+        "quantity": 2
+      },
+      "N": {
+        "type": "item",
+        "code": "game:metalnailsandstrips-*",
+        "quantity": 2
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:towerbeam-timber-north",
+      "quantity": 4
+    }
+  },
+  {
+    "name": "grandsaddle-iron",
+    "ingredientPattern": "PHP,III,TTT",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "H": {
+        "type": "item",
+        "tags": [
+          "tool-hammer"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 8
+      },
+      "P": {
+        "type": "item",
+        "code": "game:metalplate-iron"
+      },
+      "I": {
+        "type": "item",
+        "code": "game:ingot-iron"
+      },
+      "T": {
+        "type": "block",
+        "code": "bridgewerks:towerpillar-iron"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:grandsaddle-iron-north",
+      "quantity": 2
+    }
+  },
+  {
+    "name": "grandsaddle-vermilion",
+    "ingredientPattern": "CC,SS",
+    "width": 2,
+    "height": 2,
+    "ingredients": {
+      "C": {
+        "type": "item",
+        "code": "game:clay-red",
+        "quantity": 2
+      },
+      "S": {
+        "type": "block",
+        "code": "bridgewerks:grandsaddle-iron-north"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:grandsaddle-vermilion-north",
+      "quantity": 2
+    }
+  },
+  {
+    "name": "grandsaddle-weathered",
+    "ingredientPattern": "PHP,ICI,TTT",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "H": {
+        "type": "item",
+        "tags": [
+          "tool-hammer"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 8
+      },
+      "P": {
+        "type": "item",
+        "code": "game:metalplate-iron"
+      },
+      "I": {
+        "type": "item",
+        "code": "game:ingot-iron"
+      },
+      "C": {
+        "type": "item",
+        "code": "game:metalplate-copper"
+      },
+      "T": {
+        "type": "block",
+        "code": "bridgewerks:towerpillar-weathered"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:grandsaddle-weathered-north",
+      "quantity": 2
+    }
+  },
+  {
+    "name": "grandsaddle-timber",
+    "ingredientPattern": "PHP,ILI,TTT",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "H": {
+        "type": "item",
+        "tags": [
+          "tool-hammer"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 8
+      },
+      "P": {
+        "type": "item",
+        "code": "game:metalplate-iron"
+      },
+      "I": {
+        "type": "item",
+        "code": "game:ingot-iron"
+      },
+      "L": {
+        "type": "block",
+        "code": "game:log-placed-*-ud"
+      },
+      "T": {
+        "type": "block",
+        "code": "bridgewerks:towerpillar-timber"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:grandsaddle-timber-north",
+      "quantity": 2
+    }
+  },
+  {
+    "name": "anchorage",
+    "ingredientPattern": "IHI,SPS,SSS",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "H": {
+        "type": "item",
+        "tags": [
+          "tool-hammer"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 8
+      },
+      "I": {
+        "type": "item",
+        "code": "game:ingot-iron"
+      },
+      "P": {
+        "type": "item",
+        "code": "game:metalplate-iron"
+      },
+      "S": {
+        "type": "block",
+        "code": "game:stonebricks-*"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:anchorage-north",
+      "quantity": 2
+    }
+  },
+  {
+    "name": "towerlamp-iron",
+    "ingredientPattern": "_P_,QLQ,P_P",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "P": {
+        "type": "item",
+        "code": "game:metalplate-iron"
+      },
+      "Q": {
+        "type": "item",
+        "code": "game:clearquartz",
+        "quantity": 2
+      },
+      "L": {
+        "type": "block",
+        "code": "game:lantern-*-up"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:towerlamp-iron",
+      "quantity": 2
+    }
+  },
+  {
+    "name": "towerlamp-vermilion",
+    "ingredientPattern": "CC,LL",
+    "width": 2,
+    "height": 2,
+    "ingredients": {
+      "C": {
+        "type": "item",
+        "code": "game:clay-red",
+        "quantity": 2
+      },
+      "L": {
+        "type": "block",
+        "code": "bridgewerks:towerlamp-iron"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:towerlamp-vermilion",
+      "quantity": 2
+    }
+  },
+  {
+    "name": "towerlamp-weathered",
+    "ingredientPattern": "_C_,QLQ,P_P",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "C": {
+        "type": "item",
+        "code": "game:metalplate-copper"
+      },
+      "P": {
+        "type": "item",
+        "code": "game:metalplate-iron"
+      },
+      "Q": {
+        "type": "item",
+        "code": "game:clearquartz",
+        "quantity": 2
+      },
+      "L": {
+        "type": "block",
+        "code": "game:lantern-*-up"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:towerlamp-weathered",
+      "quantity": 2
+    }
+  },
+  {
+    "name": "towerlamp-timber",
+    "ingredientPattern": "_W_,QLQ,W_W",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "W": {
+        "type": "item",
+        "code": "game:plank-*",
+        "quantity": 2
+      },
+      "Q": {
+        "type": "item",
+        "code": "game:clearquartz",
+        "quantity": 2
+      },
+      "L": {
+        "type": "block",
+        "code": "game:lantern-*-up"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:towerlamp-timber",
+      "quantity": 2
+    }
+  }
+]

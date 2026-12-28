@@ -1,0 +1,77 @@
+{
+  "code": "anchorage",
+  "class": "BridgeWerks.Anchorage",
+  "behaviors": [
+    {
+      "name": "HorizontalOrientable"
+    }
+  ],
+  "variantgroups": [
+    {
+      "code": "side",
+      "loadFromProperties": "abstract/horizontalorientation"
+    }
+  ],
+  "creativeinventory": {
+    "general": [
+      "*-north"
+    ],
+    "construction": [
+      "*-north"
+    ],
+    "bridgewerks": [
+      "*-north"
+    ]
+  },
+  "shapeByType": {
+    "*-north": {
+      "base": "bridgewerks:block/anchorage",
+      "rotateY": 0
+    },
+    "*-east": {
+      "base": "bridgewerks:block/anchorage",
+      "rotateY": 270
+    },
+    "*-south": {
+      "base": "bridgewerks:block/anchorage",
+      "rotateY": 180
+    },
+    "*-west": {
+      "base": "bridgewerks:block/anchorage",
+      "rotateY": 90
+    }
+  },
+  "blockmaterial": "Stone",
+  "drawtype": "json",
+  "lightAbsorption": 0,
+  "sidesolid": {
+    "all": false,
+    "down": true
+  },
+  "sideopaque": {
+    "all": false
+  },
+  "resistance": 10.0,
+  "sounds": {
+    "place": "game:block/rock-hit-pickaxe",
+    "hit": "game:block/rock-hit-pickaxe",
+    "break": "game:block/rock-break-pickaxe",
+    "walk": "game:walk/stone"
+  },
+  "collisionbox": {
+    "x1": 0,
+    "y1": 0,
+    "z1": 0,
+    "x2": 1,
+    "y2": 1.0,
+    "z2": 1
+  },
+  "selectionbox": {
+    "x1": 0,
+    "y1": 0,
+    "z1": 0,
+    "x2": 1,
+    "y2": 1.0,
+    "z2": 1
+  }
+}

@@ -28,7 +28,7 @@
 
 1. **Catenary Plank Bridge (1–3 blocks wide):** Paired main cables + optional handrails, lashed wood planks / bamboo / half-logs, tunable slack, optional missing/damaged slats.
 2. **Tibetan / V-Bridge (3-Rope):** 1 foot-rope + 2 upper handrail ropes, narrow-tread precarious balance feel, Day-1 reed craftable.
-3. **Suspension Bridge:** Modular tower saddles carrying draped overhead main cables + backstays and vertical suspender lines down to a flatter heavy deck.
+3. **Suspension & Grand Monumental Bridges (Golden Gate Architecture):** Modular steel/timber lattice towers (`towerpillar`, `towerbeam`, `towerlamp`), heavy twin-groove `grandsaddle`s (up to 64 blocks above deck), shoreline granite-and-iron `anchorage`s carrying sweeping diagonal backstays, 1–4 block wide timber/stone/steel-grate roadways with under-deck stiffening trusses, multi-coil auto-splicing for >100-block crossings, and hangable deck-edge lanterns — all built 100% inside BridgeWerks on top of Atlas Core's `ISpan` primitive.
 4. **Inclined / Stepped Cliff Spans:** Cleated slats for crossings between mismatched cliff elevations.
 5. **Ship-to-Ship & Ship-to-Quay Hanging Bridges:** Anchored via `RopeEnd.ToBody` / `RopeEnd.ToWorld`, reacting to hull motion and pulling back on moored bodies automatically whenever Horizons & Hulls (or any Atlas Core body) is present.
 
@@ -41,3 +41,4 @@
 | **P02 Catenary MVP** | BridgeWerks anchor posts & eyebolts, diegetic RopeWerks coil stringing with live preview, plank/bamboo/log decking (1–3 wide), `BridgeView` opaque+shadow renderer, RopeWerks knife/chisel cutting -> climbable dangling ladder, verified live in `vs-live`. |
 | **P03 Styles and Anchors** | Tibetan V-bridge, overhead-cable suspension towers + suspenders, inclined/stepped spans, missing/repairable slats, moving ship/quay anchors, and NPC/villager crossing. |
 | **P04 Polish and Release** | Survival recipes, strain creak/snap audio, illustrated Handbook guide, server compatibility check, clean release ZIP verified on stock `VintagestoryServer.exe` with multiplayer & save/reopen proof. |
+| **P05 Grand Suspension** | Monumental Golden Gate bridge architecture 100% inside BridgeWerks (zero Atlas Core / RopeWerks changes): lattice tower pillars & portal cross-beams (`iron`, `vermilion`, `weathered`, `timber`), grand twin-groove saddles (up to 64 blocks tall), shoreline ground anchorages & sweeping diagonal backstays, 4-block wide timber/stone/steel-grate decks with under-deck stiffening trusses, cable-band clamps, multi-coil inventory splicing (>100-block spans), hangable deck lanterns, and Art Deco tower beacon lamps. |

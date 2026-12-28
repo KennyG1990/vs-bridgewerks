@@ -1,0 +1,123 @@
+{
+  "code": "towerlamp",
+  "variantgroups": [
+    {
+      "code": "paint",
+      "states": [
+        "iron",
+        "vermilion",
+        "weathered",
+        "timber"
+      ]
+    }
+  ],
+  "creativeinventory": {
+    "general": [
+      "*"
+    ],
+    "construction": [
+      "*"
+    ],
+    "bridgewerks": [
+      "*"
+    ]
+  },
+  "shape": {
+    "base": "bridgewerks:block/towerlamp"
+  },
+  "texturesByType": {
+    "*-iron": {
+      "frame": {
+        "base": "bridgewerks:block/metal/gunmetal"
+      },
+      "trim": {
+        "base": "game:block/metal/sheet/iron1"
+      },
+      "core": {
+        "base": "bridgewerks:block/metal/gunmetal"
+      },
+      "glow": {
+        "base": "bridgewerks:block/metal/lampglow"
+      }
+    },
+    "*-vermilion": {
+      "frame": {
+        "base": "bridgewerks:block/metal/vermilion"
+      },
+      "trim": {
+        "base": "bridgewerks:block/metal/vermilion"
+      },
+      "core": {
+        "base": "bridgewerks:block/metal/vermilion"
+      },
+      "glow": {
+        "base": "bridgewerks:block/metal/lampglow"
+      }
+    },
+    "*-weathered": {
+      "frame": {
+        "base": "bridgewerks:block/metal/weathered"
+      },
+      "trim": {
+        "base": "bridgewerks:block/metal/gunmetal"
+      },
+      "core": {
+        "base": "bridgewerks:block/metal/weathered"
+      },
+      "glow": {
+        "base": "bridgewerks:block/metal/lampglow"
+      }
+    },
+    "*-timber": {
+      "frame": {
+        "base": "game:block/wood/debarked/oak"
+      },
+      "trim": {
+        "base": "bridgewerks:block/metal/gunmetal"
+      },
+      "core": {
+        "base": "game:block/wood/planks/oak1"
+      },
+      "glow": {
+        "base": "bridgewerks:block/metal/lampglow"
+      }
+    }
+  },
+  "blockmaterial": "Metal",
+  "drawtype": "json",
+  "lightAbsorption": 0,
+  "lightHsv": [
+    7,
+    4,
+    18
+  ],
+  "sidesolid": {
+    "all": false,
+    "down": true
+  },
+  "sideopaque": {
+    "all": false
+  },
+  "resistance": 4.0,
+  "sounds": {
+    "place": "game:block/anvil",
+    "hit": "game:block/anvil",
+    "break": "game:block/anvil"
+  },
+  "collisionbox": {
+    "x1": 0.16,
+    "y1": 0,
+    "z1": 0.16,
+    "x2": 0.84,
+    "y2": 1.0,
+    "z2": 0.84
+  },
+  "selectionbox": {
+    "x1": 0.14,
+    "y1": 0,
+    "z1": 0.14,
+    "x2": 0.86,
+    "y2": 1.0,
+    "z2": 0.86
+  }
+}

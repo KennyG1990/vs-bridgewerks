@@ -2,8 +2,8 @@
   "type": "code",
   "modid": "bridgewerks",
   "name": "BridgeWerks",
-  "version": "0.1.0-rc.2",
-  "description": "Flexible sagging rope bridges, Tibetan 3-rope V-bridges, and suspension spans with real weight, tension, and cutting. Built on Atlas Core and RopeWerks.",
+  "version": "0.1.0-rc.3",
+  "description": "Flexible sagging rope bridges, Tibetan 3-rope V-bridges, and monumental Golden Gate suspension bridges with lattice towers, grand saddles, shoreline backstays, stiffening trusses, and real weight, tension, and cutting. Built on Atlas Core and RopeWerks.",
   "authors": ["Moshine"],
   "side": "Universal",
   "dependencies": {
