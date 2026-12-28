@@ -769,6 +769,7 @@ namespace BridgeWerks
             meta.ItemsPerSlat = cost;
             span.Note = meta.Pack();
 
+            Atlas.SetSpanSlatMass(span.Id, mat.KgPerBlock * (span.Spec.Width / 1.4));
             Atlas.SetSpanSlat(span.Id, slatIndex, true);
             span.SampleSurface((slatIndex + 0.5) / span.Stations, 0, out var at, out _, out _);
             string snd = mat.Kind == "stone" ? "block/rock-hit-pickaxe" : (mat.Kind == "grate" ? "block/anvil" : "block/planks");
