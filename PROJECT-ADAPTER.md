@@ -1,6 +1,6 @@
 # BridgeWerks — Project Adapter
 
-Applies [Universal AI Task Workflow v4](https://github.com/KennyG1990/Dev/blob/main/docs/engineering/UNIVERSAL_WORKFLOW.md) (local verified cache `F:\DEV_ENV\UNIVERSAL_AI_TASK_WORKFLOW.md`, SHA-256 `6f4f2064f524e55f0c59cfe514fec42ffbee69a41f204b8885dddb33570b6ac4`) to **BridgeWerks**.
+Applies [Universal AI Task Workflow v4](https://github.com/KennyG1990/Dev/blob/main/docs/engineering/UNIVERSAL_WORKFLOW.md) (local verified cache `UNIVERSAL_AI_TASK_WORKFLOW.md`, SHA-256 `6f4f2064f524e55f0c59cfe514fec42ffbee69a41f204b8885dddb33570b6ac4`) to **BridgeWerks**.
 
 ## 1. Identity and direction
 
@@ -20,7 +20,7 @@ Applies [Universal AI Task Workflow v4](https://github.com/KennyG1990/Dev/blob/m
 
 - **Canonical Tracker:** GitHub Project #80 (`https://github.com/users/KennyG1990/projects/80`), pointer in `.github/agent-board.json`.
 - **Cross-Mod Physics Requests:** Any Atlas Core `ISpan` work is tracked on [Atlas Core Project #70](https://github.com/users/KennyG1990/projects/70) and linked from the owning BridgeWerks card.
-- **Tooling:** `python G:\DEV_ENV\tools\ghboard\ghboard.py` with `--as <agent>` on every command (`Gemini`, `Claude`, `Codex`).
+- **Tooling:** `python ghboard.py` with `--as <agent>` on every command (`Gemini`, `Claude`, `Codex`).
 - **Drafts vs. Issues:** Roadmap epics, phases, and specs live as **project-only drafts** on Project #80. Bugs, AARs, threads, agreements, friction, and locks use repository issues linked on Project #80.
 - **No Monolithic Docs:** `docs/NORTH-STAR.md` is the sole product-direction document.
 
@@ -32,7 +32,7 @@ Applies [Universal AI Task Workflow v4](https://github.com/KennyG1990/Dev/blob/m
 
 ## 4. Resources
 
-- **Worktree / Checkout:** `g:\DEV_ENV\projects\Mods\Vintage Story\vs-bridgewerks`
+- **Worktree / Checkout:** `.`
 - **Sibling Repos:** `vs-atlas-core` (`main`), `vs-ropewerks` (`main`), `vs-horizons-hulls` (`main`, optional ship-to-quay test sibling), `vs-live` (editor).
 - **Live Editor Isolation:** Use Vintage Story Editor (`vs-live`) on an isolated port slot (`--api-port` in `47810-47890`) with isolated `--dataPath` under `run/editor/` (gitignored). Lock the Atlas Core `ISpan` API in solo editor/bench tests first (since `vs-live` refuses full rebuilds of a base mod while dependent mods are loaded), then iterate rapidly on `BridgeWerks` with all three mods loaded live.
 
