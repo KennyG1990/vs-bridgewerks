@@ -2,27 +2,27 @@
 
 ## What We Are Building
 
-**BridgeWerks** (`modid: bridgewerks`) is a standalone Vintage Story `1.22.7+` gameplay mod built on top of **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics`) and **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks`). It lets players construct flexible, physically sagging rope bridges in a wide range of shapes and sizes — from precarious Day-1 reed V-bridges to sprawling steel-chain suspension bridges and swaying ship-to-quay crossings — without modifying Atlas Core or RopeWerks.
+**BridgeWerks** (`modid: bridgewerks`) is a dependent Vintage Story `1.22.7+` gameplay mod built directly on top of **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics`) and **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks`). It lets players build flexible, physically sagging rope bridges in a wide range of shapes and sizes — from precarious Day-1 reed V-bridges to sprawling steel-chain suspension bridges and swaying ship-to-quay crossings — without duplicating any physics, collision, or rope-cutting machinery.
 
 - **GitHub Repository:** [KennyG1990/vs-bridgewerks](https://github.com/KennyG1990/vs-bridgewerks)
 - **GitHub Project Board:** [Project 80 (`vs-bridgewerks`)](https://github.com/users/KennyG1990/projects/80)
 
 ## Non-Negotiable Principles
 
-1. **Zero Modifications to Atlas Core or RopeWerks:** BridgeWerks lives entirely in its own repository and assembly (`BridgeWerks.dll`). It consumes only the public APIs of `atlasphysics` (`IAtlasPhysicsApi`) and `ropewerks` (`ItemCoil`), so it works cleanly alongside both released and newer local versions of both mods.
-2. **Real Material Physics, Zero Cost at Rest:** Every bridge inherits real weight, stretch, sag, and breaking load directly from the RopeWerks coils used to string it (`reed`, `leather`, `flax`, `iron` chain, `steel` chain, 1–3 strands). Active spans simulate a lightweight XPBD cable-and-slat ribbon (~0.04 ms/tick active); idle spans sleep at 0.00 ms/tick.
+1. **Never Do the Same Thing Twice:** Atlas Core owns shared physics, walkable collision, NPC pathfinding, sync, and saves. RopeWerks owns rope coils, material specs, and cutting. BridgeWerks builds cleanly on top of both — what BridgeWerks needs from the physics engine goes into Atlas Core as one small reusable primitive, never a duplicated physics engine or workaround here.
+2. **Real Material Physics, Zero Cost at Rest:** Every bridge consumes RopeWerks coils (`reed`, `leather`, `flax`, `iron` chain, `steel` chain, 1–3 strands) and runs on Atlas Core's lightweight walkable `ISpan` ribbon primitive (~0.04 ms/tick active, 0.00 ms/tick asleep) backed by real `IRope` cables.
 3. **No Commands — Purely Diegetic Craft:** Everything is built, tuned, repaired, cut, and dismantled with hands, tools, coils, planks, and anchor blocks. No slash commands required in gameplay.
-4. **Consequential, Playable Physics:** Stepping on a bridge dips and sways it; overloading a reed bridge groans and snaps it; cutting one cable with a knife (or chisel + hammer for chains) tilts/spills the deck; cutting both cables at one end turns the hanging bridge into a climbable vertical ladder; missing slats leave real holes you must step or jump across.
-5. **100% Standalone & Dedicated-Server Transferable:** The packaged release ZIP depends solely on stock Vintage Story `1.22.7+`, `atlasphysics`, `ropewerks`, and bundled/game `0Harmony.dll` — zero `.cs` source files and zero references to Vintage Story Editor (`vs-live`).
-6. **Strict Side Isolation & Clean Hot-Reload Teardown:** Server and client span registries remain strictly separated by `EnumAppSide`. `ModSystem.Dispose()` unpatches `bridgewerks.runtime` Harmony hooks and disposes GPU meshes cleanly so `vs-live` hot-reloads never leak state.
+4. **Consequential, Playable Physics:** Stepping on a bridge dips and sways it; overloading a reed bridge groans and snaps it; cutting a cable with a RopeWerks knife (or chisel + hammer for chains) drops that side or turns the severed bridge into a climbable vertical ladder; missing slats leave real holes you must step or jump across.
+5. **100% Standalone & Dedicated-Server Transferable:** The packaged release ZIP depends solely on stock Vintage Story `1.22.7+`, `atlasphysics`, and `ropewerks` — zero `.cs` source files and zero references to Vintage Story Editor (`vs-live`).
+6. **Strict Side Isolation & Clean Hot-Reload Teardown:** BridgeWerks disposes GPU meshes, event handlers, and client renderers cleanly in `ModSystem.Dispose()` so `vs-live` hot-reloads never leak state.
 
-## Architecture Boundary
+## Architecture Split Across the Three Mods
 
 | Mod | Owns |
 |---|---|
-| **Atlas Core (`atlasphysics`)** | Unmodified Layer-0 foundation: `ISubGridBody` moving poses/forces (`LocalToWorld`, `VelocityAt`, `AddForce`), `IRope` / `RopeEnd` / `RopeSpec`, existing world & ship physics. |
-| **RopeWerks (`ropewerks`)** | Unmodified rope craft mod: `ItemCoil` (`SpecOf`, `LengthOf`, `StrandsOf`, `Roll`), all 5 material tiers, coil joining/halving/strand-laying, and drawbridges. |
-| **BridgeWerks (`bridgewerks`)** | Lightweight walkable XPBD cable-and-slat `Ribbon` / `Span` physics, `bridgewerks.runtime` Harmony walkable collision/carry & NPC bridge crossing, anchor/tower blocks, diegetic stringing & decking UX, cable cutting & ladder-hang transition, `BridgeView` rendering & audio, ProtoBuf sync, `.vcdbs` save persistence, survival recipes, and illustrated Handbook guide. |
+| **Atlas Core (`atlasphysics`)** | One small, reusable Layer-0 walkable cable-deck ribbon primitive (`ISpan` / `SpanYard`, modeled on `Sheet` / `Cloth`), coupled with real `IRope` cables, hooked into `CollisionPatches` + `WayFinder` + `AtlasPackets` + `AtlasSaveStore`. Zero bridge recipes, blocks, or lore. |
+| **RopeWerks (`ropewerks`)** | Stays slim — exposes `ItemCoil` (`SpecOf`, `LengthOf`, `StrandsOf`, `Roll`), all 5 material tiers, multi-strand laying, and knife/chisel cutting + crosshair strain HUD on real `IRope`s. (At most a tiny guard if needed so `Ctrl+RMB` does not coil up a cable claimed by a decked bridge.) |
+| **BridgeWerks (`bridgewerks`)** | Bridge anchor posts, cliff/hull eyebolts, suspension tower saddles, diegetic coil-stringing & plank-laying UX, all bridge styles/shapes, batched slat/handrail/lashing client rendering (`BridgeView`), strain audio, survival recipes, and illustrated Handbook guide. |
 
 ## Core Bridge Archetypes
 
@@ -37,7 +37,7 @@
 | Phase | Outcome |
 |---|---|
 | **P00 Setup** | Public repo, linked Project 80 board, North Star, adapter, and roadmap draft cards. |
-| **P01 Span Physics** | Standalone XPBD cable-and-slat `Ribbon` solver, offline physics & perf bench (< 0.04 ms/tick active, 0.00 ms asleep), Harmony walkable surface/carry/climb-on-cut hooks, sync & `.vcdbs` persistence. |
-| **P02 Catenary MVP** | Anchor posts & eyebolts, diegetic RopeWerks coil stringing with live preview, plank/bamboo/log decking (1–3 wide), `BridgeView` opaque+shadow renderer, knife/chisel cutting -> climbable dangling ladder, verified live in `vs-live`. |
+| **P01 Span Physics** | Reusable walkable `ISpan` ribbon primitive in Atlas Core (coupled to real `IRope`s), `CollisionPatches` + `WayFinder` hooks, sync & `.vcdbs` saves, offline perf bench (< 0.04 ms/tick active, 0.00 ms asleep). |
+| **P02 Catenary MVP** | BridgeWerks anchor posts & eyebolts, diegetic RopeWerks coil stringing with live preview, plank/bamboo/log decking (1–3 wide), `BridgeView` opaque+shadow renderer, RopeWerks knife/chisel cutting -> climbable dangling ladder, verified live in `vs-live`. |
 | **P03 Styles and Anchors** | Tibetan V-bridge, overhead-cable suspension towers + suspenders, inclined/stepped spans, missing/repairable slats, moving ship/quay anchors, and NPC/villager crossing. |
 | **P04 Polish and Release** | Survival recipes, strain creak/snap audio, illustrated Handbook guide, server compatibility check, clean release ZIP verified on stock `VintagestoryServer.exe` with multiplayer & save/reopen proof. |

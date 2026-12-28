@@ -1,6 +1,6 @@
 # BridgeWerks
 
-**Flexible, sagging rope bridges, Tibetan 3-rope V-bridges, and suspension spans with real weight, sway, tension, and cutting.** A standalone Vintage Story mod built on [Atlas Core](https://github.com/KennyG1990/vs-atlas-core) and [RopeWerks](https://github.com/KennyG1990/vs-ropewerks).
+**Flexible, sagging rope bridges, Tibetan 3-rope V-bridges, and suspension spans with real weight, sway, tension, and cutting.** A Vintage Story gameplay mod built on top of [Atlas Core](https://github.com/KennyG1990/vs-atlas-core) and [RopeWerks](https://github.com/KennyG1990/vs-ropewerks).
 
 > **Status:** Architecture and setup stage — tracking work on [Project 80](https://github.com/users/KennyG1990/projects/80).
 
@@ -11,15 +11,13 @@
 - **Suspension Bridges:** Timber or stone tower saddles carrying overhead main cables, backstays, and vertical suspender lines down to a flatter heavy deck.
 - **Inclined & Stepped Spans:** Cleated crossings between uneven cliff heights.
 - **Ship-to-Ship & Ship-to-Quay Hanging Bridges:** Anchor either end to world blocks or moving Atlas Core bodies (works automatically alongside [Horizons & Hulls](https://github.com/KennyG1990/vs-horizons-hulls) with no hard dependency).
-- **Powered by RopeWerks coils:** Reed, leather, flax, iron chain, and steel chain (plus 1–3 laid strands) give real sag, stretch, and breaking loads. Cut a cable with a knife (or chisel + hammer for chain) to drop a side — or sever one end so the bridge hangs vertically like a climbable ladder.
+- **Built directly on Atlas Core + RopeWerks:** Consumes RopeWerks coils (`reed`, `leather`, `flax`, `iron` chain, `steel` chain; 1–3 strands) and backs bridges with real Atlas Core physics spans and `IRope` cables — so RopeWerks' knife/chisel cutting, tension readouts, and overload snapping work directly without duplicating physics or rigging code.
 
 ## Dependencies
 
 - **Vintage Story** `1.22.7+`
-- **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics >= 0.3.0-rc.7`)
-- **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks >= 0.1.0-rc.6`)
-
-BridgeWerks is a **100% standalone downstream mod** — it requires zero modifications to Atlas Core or RopeWerks.
+- **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics`) — owns the shared walkable cable-deck physics primitive (`ISpan`), collision, pathfinding, sync, and saves.
+- **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks`) — owns rope coils, material strengths, and cutting mechanics.
 
 ## Direction & Tracking
 
