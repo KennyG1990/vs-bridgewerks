@@ -1,0 +1,77 @@
+{
+  "code": "anchor",
+  "class": "BridgeWerks.Anchor",
+  "entityClass": "BridgeWerks.Anchor",
+  "behaviors": [
+    {
+      "name": "HorizontalOrientable"
+    }
+  ],
+  "variantgroups": [
+    {
+      "code": "side",
+      "loadFromProperties": "abstract/horizontalorientation"
+    }
+  ],
+  "creativeinventory": {
+    "general": [
+      "*-north"
+    ],
+    "construction": [
+      "*-north"
+    ],
+    "bridgewerks": [
+      "*-north"
+    ]
+  },
+  "shapeByType": {
+    "*-north": {
+      "base": "bridgewerks:block/anchor",
+      "rotateY": 0
+    },
+    "*-east": {
+      "base": "bridgewerks:block/anchor",
+      "rotateY": 270
+    },
+    "*-south": {
+      "base": "bridgewerks:block/anchor",
+      "rotateY": 180
+    },
+    "*-west": {
+      "base": "bridgewerks:block/anchor",
+      "rotateY": 90
+    }
+  },
+  "blockmaterial": "Wood",
+  "drawtype": "json",
+  "lightAbsorption": 0,
+  "sidesolid": {
+    "all": false
+  },
+  "sideopaque": {
+    "all": false
+  },
+  "resistance": 3.5,
+  "sounds": {
+    "place": "game:block/planks",
+    "hit": "game:block/planks",
+    "break": "game:block/planks",
+    "walk": "game:walk/wood"
+  },
+  "collisionbox": {
+    "x1": 0.16,
+    "y1": 0,
+    "z1": 0.16,
+    "x2": 0.84,
+    "y2": 1.0,
+    "z2": 0.84
+  },
+  "selectionbox": {
+    "x1": 0.14,
+    "y1": 0,
+    "z1": 0.14,
+    "x2": 0.86,
+    "y2": 1.04,
+    "z2": 0.86
+  }
+}

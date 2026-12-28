@@ -1,0 +1,76 @@
+{
+  "code": "saddle",
+  "class": "BridgeWerks.Saddle",
+  "behaviors": [
+    {
+      "name": "HorizontalOrientable"
+    }
+  ],
+  "variantgroups": [
+    {
+      "code": "side",
+      "loadFromProperties": "abstract/horizontalorientation"
+    }
+  ],
+  "creativeinventory": {
+    "general": [
+      "*-north"
+    ],
+    "construction": [
+      "*-north"
+    ],
+    "bridgewerks": [
+      "*-north"
+    ]
+  },
+  "shapeByType": {
+    "*-north": {
+      "base": "bridgewerks:block/saddle",
+      "rotateY": 0
+    },
+    "*-east": {
+      "base": "bridgewerks:block/saddle",
+      "rotateY": 270
+    },
+    "*-south": {
+      "base": "bridgewerks:block/saddle",
+      "rotateY": 180
+    },
+    "*-west": {
+      "base": "bridgewerks:block/saddle",
+      "rotateY": 90
+    }
+  },
+  "blockmaterial": "Wood",
+  "drawtype": "json",
+  "lightAbsorption": 0,
+  "sidesolid": {
+    "all": false
+  },
+  "sideopaque": {
+    "all": false
+  },
+  "resistance": 4.0,
+  "sounds": {
+    "place": "game:block/planks",
+    "hit": "game:block/planks",
+    "break": "game:block/planks",
+    "walk": "game:walk/wood"
+  },
+  "collisionbox": {
+    "x1": 0.1,
+    "y1": 0,
+    "z1": 0.1,
+    "x2": 0.9,
+    "y2": 0.85,
+    "z2": 0.9
+  },
+  "selectionbox": {
+    "x1": 0.08,
+    "y1": 0,
+    "z1": 0.08,
+    "x2": 0.92,
+    "y2": 0.88,
+    "z2": 0.92
+  }
+}

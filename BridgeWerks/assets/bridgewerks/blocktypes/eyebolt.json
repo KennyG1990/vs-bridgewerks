@@ -1,0 +1,76 @@
+{
+  "code": "eyebolt",
+  "class": "BridgeWerks.Anchor",
+  "entityClass": "BridgeWerks.Anchor",
+  "behaviors": [
+    {
+      "name": "HorizontalOrientable"
+    }
+  ],
+  "variantgroups": [
+    {
+      "code": "side",
+      "loadFromProperties": "abstract/horizontalorientation"
+    }
+  ],
+  "creativeinventory": {
+    "general": [
+      "*-north"
+    ],
+    "construction": [
+      "*-north"
+    ],
+    "bridgewerks": [
+      "*-north"
+    ]
+  },
+  "shapeByType": {
+    "*-north": {
+      "base": "bridgewerks:block/eyebolt",
+      "rotateY": 0
+    },
+    "*-east": {
+      "base": "bridgewerks:block/eyebolt",
+      "rotateY": 270
+    },
+    "*-south": {
+      "base": "bridgewerks:block/eyebolt",
+      "rotateY": 180
+    },
+    "*-west": {
+      "base": "bridgewerks:block/eyebolt",
+      "rotateY": 90
+    }
+  },
+  "blockmaterial": "Metal",
+  "drawtype": "json",
+  "lightAbsorption": 0,
+  "sidesolid": {
+    "all": false
+  },
+  "sideopaque": {
+    "all": false
+  },
+  "resistance": 5.0,
+  "sounds": {
+    "place": "game:block/anvil",
+    "hit": "game:block/anvil",
+    "break": "game:block/anvil"
+  },
+  "collisionbox": {
+    "x1": 0.25,
+    "y1": 0.25,
+    "z1": 0.25,
+    "x2": 0.75,
+    "y2": 0.75,
+    "z2": 0.75
+  },
+  "selectionbox": {
+    "x1": 0.2,
+    "y1": 0.2,
+    "z1": 0.2,
+    "x2": 0.8,
+    "y2": 0.8,
+    "z2": 0.8
+  }
+}
