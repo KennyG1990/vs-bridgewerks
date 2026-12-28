@@ -10,8 +10,11 @@ Applies [Universal AI Task Workflow v4](https://github.com/KennyG1990/Dev/blob/m
 - **Objective & Scope:** Dependent Vintage Story `1.22.7+` rope bridge mod built cleanly on top of `atlasphysics` and `ropewerks` without duplicating physics, collision, or rope-cutting logic. See [docs/NORTH-STAR.md](docs/NORTH-STAR.md).
 - **Accepted Decisions:**
   - Approach 2 (lightweight walkable XPBD cable-and-slat `ISpan` primitive in Atlas Core + slim RopeWerks coils/cutting + BridgeWerks gameplay/rendering mod on top).
-  - No gameplay slash commands; diegetic building, tuning, repair, cutting, and dismantling.
+  - Dynamic procedural span length with no arbitrary block cap — span station spacing scales smoothly with length, while real RopeWerks coil weight and breaking strength naturally limit what each material can carry.
+  - No gameplay slash commands; diegetic piece-by-piece building by hand plus an anchor-feed option to slide planks out across long gaps.
+  - Missing/broken planks come from intentional gaps, axe/combat damage, or overload snaps only (no silent seasonal decay/rot).
   - Real `IRope` backing cables so RopeWerks' knife (rope) and chisel + offhand hammer (chain) cut bridge cables natively; protect decked bridge cables from accidental `Ctrl+RMB` coil-up while allowing clean unoccupied dismantle.
+  - Atlas Core `ISpan` work lives on a clean `bridgewerks` branch in `KennyG1990/vs-atlas-core` (pushed to GitHub, separate from uncommitted local `run/hull` WIP) until merged into `hull-physics`.
 
 ## 2. Records
 
