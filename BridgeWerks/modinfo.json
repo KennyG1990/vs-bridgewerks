@@ -2,7 +2,7 @@
   "type": "code",
   "modid": "bridgewerks",
   "name": "BridgeWerks",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-rc.1",
   "description": "Flexible sagging rope bridges, Tibetan 3-rope V-bridges, and suspension spans with real weight, tension, and cutting. Built on Atlas Core and RopeWerks.",
   "authors": ["Moshine"],
   "side": "Universal",
