@@ -1,0 +1,147 @@
+{
+  "code": "grandsaddle",
+  "class": "BridgeWerks.GrandSaddle",
+  "behaviors": [
+    {
+      "name": "HorizontalOrientable"
+    }
+  ],
+  "variantgroups": [
+    {
+      "code": "paint",
+      "states": [
+        "iron",
+        "vermilion",
+        "weathered",
+        "timber"
+      ]
+    },
+    {
+      "code": "side",
+      "loadFromProperties": "abstract/horizontalorientation"
+    }
+  ],
+  "creativeinventory": {
+    "general": [
+      "*-north"
+    ],
+    "construction": [
+      "*-north"
+    ],
+    "bridgewerks": [
+      "*-north"
+    ]
+  },
+  "shapeByType": {
+    "*-north": {
+      "base": "bridgewerks:block/grandsaddle",
+      "rotateY": 0
+    },
+    "*-east": {
+      "base": "bridgewerks:block/grandsaddle",
+      "rotateY": 270
+    },
+    "*-south": {
+      "base": "bridgewerks:block/grandsaddle",
+      "rotateY": 180
+    },
+    "*-west": {
+      "base": "bridgewerks:block/grandsaddle",
+      "rotateY": 90
+    }
+  },
+  "texturesByType": {
+    "*-iron-*": {
+      "frame": {
+        "base": "bridgewerks:block/metal/gunmetal"
+      },
+      "trim": {
+        "base": "game:block/metal/sheet/iron1"
+      },
+      "core": {
+        "base": "bridgewerks:block/metal/gunmetal"
+      }
+    },
+    "*-vermilion-*": {
+      "frame": {
+        "base": "bridgewerks:block/metal/vermilion"
+      },
+      "trim": {
+        "base": "bridgewerks:block/metal/vermilion"
+      },
+      "core": {
+        "base": "bridgewerks:block/metal/vermilion"
+      }
+    },
+    "*-weathered-*": {
+      "frame": {
+        "base": "bridgewerks:block/metal/weathered"
+      },
+      "trim": {
+        "base": "bridgewerks:block/metal/gunmetal"
+      },
+      "core": {
+        "base": "bridgewerks:block/metal/weathered"
+      }
+    },
+    "*-timber-*": {
+      "frame": {
+        "base": "game:block/wood/debarked/oak"
+      },
+      "trim": {
+        "base": "bridgewerks:block/metal/gunmetal"
+      },
+      "core": {
+        "base": "game:block/wood/planks/oak1"
+      }
+    }
+  },
+  "blockmaterialByType": {
+    "*-timber-*": "Wood",
+    "*": "Metal"
+  },
+  "drawtype": "json",
+  "lightAbsorption": 0,
+  "sidesolid": {
+    "all": false,
+    "up": true,
+    "down": true
+  },
+  "sideopaque": {
+    "all": false
+  },
+  "resistanceByType": {
+    "*-timber-*": 5.0,
+    "*": 9.0
+  },
+  "soundsByType": {
+    "*-timber-*": {
+      "place": "game:block/planks",
+      "hit": "game:block/planks",
+      "break": "game:block/planks",
+      "walk": "game:walk/wood"
+    },
+    "*": {
+      "place": "game:block/anvil",
+      "hit": "game:block/anvil",
+      "break": "game:block/anvil",
+      "walk": "game:walk/stone"
+    }
+  },
+  "collisionbox": {
+    "x1": 0.04,
+    "y1": 0,
+    "z1": 0.04,
+    "x2": 0.96,
+    "y2": 1.0,
+    "z2": 0.96
+  },
+  "selectionbox": {
+    "x1": 0.04,
+    "y1": 0,
+    "z1": 0.04,
+    "x2": 0.96,
+    "y2": 1.0,
+    "z2": 0.96
+  }
+}

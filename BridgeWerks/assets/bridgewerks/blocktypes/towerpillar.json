@@ -1,0 +1,122 @@
+{
+  "code": "towerpillar",
+  "variantgroups": [
+    {
+      "code": "paint",
+      "states": [
+        "iron",
+        "vermilion",
+        "weathered",
+        "timber"
+      ]
+    }
+  ],
+  "creativeinventory": {
+    "general": [
+      "*"
+    ],
+    "construction": [
+      "*"
+    ],
+    "bridgewerks": [
+      "*"
+    ]
+  },
+  "shape": {
+    "base": "bridgewerks:block/towerpillar"
+  },
+  "texturesByType": {
+    "*-iron": {
+      "frame": {
+        "base": "bridgewerks:block/metal/gunmetal"
+      },
+      "trim": {
+        "base": "game:block/metal/sheet/iron1"
+      },
+      "core": {
+        "base": "bridgewerks:block/metal/gunmetal"
+      }
+    },
+    "*-vermilion": {
+      "frame": {
+        "base": "bridgewerks:block/metal/vermilion"
+      },
+      "trim": {
+        "base": "bridgewerks:block/metal/vermilion"
+      },
+      "core": {
+        "base": "bridgewerks:block/metal/vermilion"
+      }
+    },
+    "*-weathered": {
+      "frame": {
+        "base": "bridgewerks:block/metal/weathered"
+      },
+      "trim": {
+        "base": "bridgewerks:block/metal/gunmetal"
+      },
+      "core": {
+        "base": "bridgewerks:block/metal/weathered"
+      }
+    },
+    "*-timber": {
+      "frame": {
+        "base": "game:block/wood/debarked/oak"
+      },
+      "trim": {
+        "base": "bridgewerks:block/metal/gunmetal"
+      },
+      "core": {
+        "base": "game:block/wood/planks/oak1"
+      }
+    }
+  },
+  "blockmaterialByType": {
+    "*-timber": "Wood",
+    "*": "Metal"
+  },
+  "drawtype": "json",
+  "lightAbsorption": 0,
+  "sidesolid": {
+    "all": false,
+    "up": true,
+    "down": true
+  },
+  "sideopaque": {
+    "all": false
+  },
+  "resistanceByType": {
+    "*-timber": 4.0,
+    "*": 8.0
+  },
+  "soundsByType": {
+    "*-timber": {
+      "place": "game:block/planks",
+      "hit": "game:block/planks",
+      "break": "game:block/planks",
+      "walk": "game:walk/wood"
+    },
+    "*": {
+      "place": "game:block/anvil",
+      "hit": "game:block/anvil",
+      "break": "game:block/anvil",
+      "walk": "game:walk/stone"
+    }
+  },
+  "collisionbox": {
+    "x1": 0.06,
+    "y1": 0,
+    "z1": 0.06,
+    "x2": 0.94,
+    "y2": 1.0,
+    "z2": 0.94
+  },
+  "selectionbox": {
+    "x1": 0.05,
+    "y1": 0,
+    "z1": 0.05,
+    "x2": 0.95,
+    "y2": 1.0,
+    "z2": 0.95
+  }
+}

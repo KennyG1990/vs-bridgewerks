@@ -10,7 +10,7 @@ using Vintagestory.API.MathTools;
 
 namespace BridgeWerks
 {
-    /// <summary>Client side: dual-atlas batched 3D slat, lashing, handrail, V-sling, and suspension cable renderer (with shadow maps & live catenary preview) plus slat aiming & input priority.</summary>
+    /// <summary>Client side: quad-atlas batched 3D slat/masonry/grate, cable, painted stiffening truss, cable clamp, backstay, and glowing deck-lantern renderer (with shadow maps & live catenary preview) plus slat/lantern aiming & input priority.</summary>
     public sealed class BridgeView : ModSystem, IRenderer
     {
         sealed class MeshSlot
@@ -25,11 +25,14 @@ namespace BridgeWerks
         {
             public readonly MeshSlot Wood = new();
             public readonly MeshSlot Rope = new();
+            public readonly MeshSlot Metal = new();
+            public readonly MeshSlot Glow = new();
             public Vec3d Origin = new();
             public Vec4f Light = new(1, 1, 1, 1);
             public double LitAt = -9;
             public long Sig;
-            public void Drop() { Wood.Drop(); Rope.Drop(); }
+            public bool HasAny => Wood.Mesh != null || Rope.Mesh != null || Metal.Mesh != null || Glow.Mesh != null;
+            public void Drop() { Wood.Drop(); Rope.Drop(); Metal.Drop(); Glow.Drop(); }
         }
 
         ICoreClientAPI capi;
@@ -38,8 +41,10 @@ namespace BridgeWerks
         BridgeHint hint;
         readonly Dictionary<Guid, Track> tracks = new();
         readonly Dictionary<string, TextureAtlasPosition> skins = new();
-        readonly MeshData woodBuf = new(8192, 12288, false, true, true, true);
-        readonly MeshData ropeBuf = new(8192, 12288, false, true, true, true);
+        readonly MeshData woodBuf = new(16384, 24576, false, true, true, true);
+        readonly MeshData ropeBuf = new(16384, 24576, false, true, true, true);
+        readonly MeshData metalBuf = new(16384, 24576, false, true, true, true);
+        readonly MeshData glowBuf = new(2048, 3072, false, true, true, true);
         readonly float[] model = Mat4f.Create(), mvp = Mat4f.Create();
 
         // Live preview state while walking from Anchor A -> Anchor B
@@ -49,9 +54,10 @@ namespace BridgeWerks
         // Aimed slat state
         ISpan aimedSpan;
         int aimedSlat = -1;
+        bool aimedHasLantern;
 
         public double RenderOrder => 0.465;
-        public int RenderRange => 256;
+        public int RenderRange => 512;
 
         public override bool ShouldLoad(EnumAppSide side) => side == EnumAppSide.Client;
         // Subscribe before RopeWerks RopeTouch (0.6) so Bridge Anchor Post and Ctrl+RMB dismantle clicks are never stolen by single-cable CoilUp.
@@ -72,12 +78,12 @@ namespace BridgeWerks
             api.Event.LevelFinalize += () => hint = new BridgeHint(capi);
         }
 
-        // ------------------------------------------------------------ Client Aiming & Piece-by-Piece / Anchor Priority
+        // ------------------------------------------------------------ Client Aiming & Piece-by-Piece / Lantern / Anchor Priority
 
         void TickAim(float dt)
         {
             if (capi?.World?.Player?.Entity is not { } me || atlas == null || hint == null) return;
-            (aimedSpan, aimedSlat) = (null, -1);
+            (aimedSpan, aimedSlat, aimedHasLantern) = (null, -1, false);
 
             if (preview != null)
             {
@@ -91,9 +97,12 @@ namespace BridgeWerks
             }
 
             var slot = capi.World.Player.InventoryManager?.ActiveHotbarSlot;
-            bool holdsDeck = DeckMaterial.TryMatch(slot?.Itemstack, out _);
-            bool holdsAxe = slot?.Itemstack?.Collectible?.GetTool(slot) == EnumTool.Axe;
-            if (!holdsDeck && !holdsAxe) { hint.Say(""); return; }
+            var stack = slot?.Itemstack;
+            bool holdsDeck = DeckMaterial.TryMatch(stack, out _);
+            bool holdsAxe = stack?.Collectible?.GetTool(slot) == EnumTool.Axe;
+            bool holdsLantern = DeckMaterial.IsLantern(stack);
+            bool emptyHand = stack == null;
+            if (!holdsDeck && !holdsAxe && !holdsLantern && !emptyHand) { hint.Say(""); return; }
 
             var eye = me.Pos.XYZ.AddCopy(me.LocalEyePos.X, me.LocalEyePos.Y, me.LocalEyePos.Z);
             var view = me.Pos.GetViewVector();
@@ -105,15 +114,27 @@ namespace BridgeWerks
             {
                 if (sp.Spec.Style == SpanStyle.VBridge) continue;
                 if (!sp.Nearest(eye, look, bestAway, out int slat, out _, out double away)) continue;
+
+                var meta = SpanMeta.Unpack(sp.Note);
+                bool hasLant = meta.Lanterns != null && meta.Lanterns.Contains(slat);
+
                 if (holdsDeck && sp.Planks[slat]) continue;
                 if (holdsAxe && !sp.Planks[slat]) continue;
+                if (holdsLantern && !sp.Planks[slat] && !hasLant) continue;
+                if (emptyHand && !hasLant) continue;
+
                 bestAway = away;
                 aimedSpan = sp;
                 aimedSlat = slat;
+                aimedHasLantern = hasLant;
             }
 
             if (aimedSpan != null && aimedSlat >= 0)
-                hint.Say(Lang.Get(holdsDeck ? "bridgewerks:hint-slat-place" : "bridgewerks:hint-slat-pry"));
+            {
+                if (holdsDeck) hint.Say(Lang.Get("bridgewerks:hint-slat-place"));
+                else if (holdsAxe) hint.Say(Lang.Get("bridgewerks:hint-slat-pry"));
+                else if (holdsLantern || emptyHand) hint.Say(Lang.Get(aimedHasLantern ? "bridgewerks:hint-lantern-take" : "bridgewerks:hint-lantern-hang"));
+            }
             else hint.Say("");
         }
 
@@ -131,7 +152,7 @@ namespace BridgeWerks
                 || capi.Input.KeyboardKeyStateRaw[(int)GlKeys.ShiftLeft] || capi.Input.KeyboardKeyStateRaw[(int)GlKeys.ShiftRight]
                 || me.Controls.Sneak;
 
-            // 1. Anchor Post priority: intercept coils, plank-feed, and empty-hand tune/dismantle before RopeTouch can grab a backing cable knot!
+            // 1. Anchor Post priority: intercept coils, deck-feed, and empty-hand tune/dismantle before RopeTouch can grab a backing cable knot!
             var bsel = capi.World.Player.CurrentBlockSelection ?? me.BlockSelection;
             if (bsel?.Position is { } bp && capi.World.BlockAccessor.GetBlock(bp) is BlockAnchor)
             {
@@ -160,7 +181,6 @@ namespace BridgeWerks
                     });
                     return;
                 }
-                // Tied coils, knives, chisels fall through natively to BlockAnchor / RopeTouch.
             }
 
             // 2. Protect bridge backing cables from accidental RopeWerks single-cable CoilUp: Ctrl+RMB on any span routes to clean bridge dismantle!
@@ -184,7 +204,7 @@ namespace BridgeWerks
                 }
             }
 
-            // 3. Piece-by-piece slat placement or axe prying on open/planked bays
+            // 3. Piece-by-piece deck placement, axe prying, or deck-edge lantern hanging/taking
             if (aimedSpan == null || aimedSlat < 0) return;
             if (DeckMaterial.TryMatch(stack, out _) && !aimedSpan.Planks[aimedSlat])
             {
@@ -196,6 +216,11 @@ namespace BridgeWerks
                 e.Handled = true;
                 net.SendPacket(new BridgeActPacket { SpanId = aimedSpan.Id.ToString("N"), What = BridgeAct.PrySlat, SlatIndex = aimedSlat });
             }
+            else if (DeckMaterial.IsLantern(stack) || (stack == null && aimedHasLantern))
+            {
+                e.Handled = true;
+                net.SendPacket(new BridgeActPacket { SpanId = aimedSpan.Id.ToString("N"), What = BridgeAct.ToggleLantern, SlatIndex = aimedSlat });
+            }
         }
 
         Vec3d PreviewTarget(EntityPlayer me)
@@ -206,7 +231,7 @@ namespace BridgeWerks
             return me.Pos.XYZ.AddCopy(0, 1.0, 0);
         }
 
-        // ------------------------------------------------------------ 3D Dual-Atlas Batched Renderer
+        // ------------------------------------------------------------ 3D Quad-Atlas Batched Renderer
 
         TextureAtlasPosition Skin(string path)
         {
@@ -250,25 +275,37 @@ namespace BridgeWerks
             var meta = SpanMeta.Unpack(sp.Note);
             var woodSkin = Skin(meta.DeckTexture);
             var ropeSkin = Skin(sp.Spec.Cable?.Texture ?? "ropewerks:rope/flax");
+            var metalSkin = Skin(SpanMeta.PaintTexture(meta.Paint));
+            var glowSkin = Skin("bridgewerks:block/metal/lampglow");
+
             woodBuf.Clear();
             ropeBuf.Clear();
+            metalBuf.Clear();
+            glowBuf.Clear();
+
             t.Origin = lPts[0].Clone();
             t.Wood.AtlasTexId = woodSkin.atlasTextureId;
             t.Rope.AtlasTexId = ropeSkin.atlasTextureId;
+            t.Metal.AtlasTexId = metalSkin.atlasTextureId;
+            t.Glow.AtlasTexId = glowSkin.atlasTextureId;
 
             int n = lPts.Count - 1;
             bool isVBridge = sp.Spec.Style == SpanStyle.VBridge;
+            bool isSuspension = sp.Spec.Style == SpanStyle.Suspension;
+            bool isGrand = isSuspension && meta.Truss;
             bool isLog = meta.DeckKind == "log";
             bool isBamboo = meta.DeckKind == "bamboo";
-            double slatThick = isLog ? 0.14 : (isBamboo ? 0.08 : 0.095);
+            bool isStone = meta.DeckKind == "stone";
+            bool isGrate = meta.DeckKind == "grate";
+            double slatThick = isStone ? 0.17 : (isLog ? 0.14 : (isGrate ? 0.11 : (isBamboo ? 0.08 : 0.095)));
 
-            // 1. Deck slats (woodBuf) + cable lashings (ropeBuf) for every intact planked station
+            // 1. Deck slats / masonry roadway / steel grate (woodBuf) + cable lashings (ropeBuf)
             if (!isVBridge && rPts.Count == lPts.Count)
             {
                 for (int i = 0; i < n; i++)
                 {
                     if (!sp.Planks[i]) continue;
-                    int boardsPerStation = isLog ? 2 : 3;
+                    int boardsPerStation = (isStone || isGrate || isLog) ? 2 : 3;
                     for (int b = 0; b < boardsPerStation; b++)
                     {
                         double frac = (b + 0.5) / boardsPerStation;
@@ -289,16 +326,18 @@ namespace BridgeWerks
                         up = ul > 1e-5 ? up * (1.0 / ul) : new Vec3d(0, 1, 0);
                         if (up.Y < 0) up *= -1;
 
-                        double boardDepth = (segLen / boardsPerStation) * (isBamboo ? 0.72 : 0.80);
+                        double fillRatio = isStone ? 0.96 : (isGrate ? 0.94 : (isBamboo ? 0.72 : 0.80));
+                        double boardDepth = (segLen / boardsPerStation) * fillRatio;
                         var center = (pL + pR) * 0.5 + up * (slatThick * 0.45);
-                        AddOrientedBox(woodBuf, center, right, up, fwd, w + 0.16, slatThick, boardDepth, woodSkin);
+                        double deckWidth = isGrand ? w + 0.04 : w + 0.16;
+                        AddOrientedBox(woodBuf, center, right, up, fwd, deckWidth, slatThick, boardDepth, woodSkin);
 
                         // Cleat ridge on steep inclined cliff spans
                         if (meta.Stepped && b == 0)
                             AddOrientedBox(woodBuf, center + up * (slatThick * 0.65), right, up, fwd, w * 0.88, 0.045, 0.075, woodSkin);
 
-                        // Rope lashings at left and right cable tie points
-                        if (b == 1 || (boardsPerStation == 2 && b == 0))
+                        // Rope lashings on classic rope bridges (grand suspension uses steel truss & curbs instead)
+                        if (!isGrand && (b == 1 || (boardsPerStation == 2 && b == 0)))
                         {
                             AddOrientedBox(ropeBuf, pL + up * (slatThick * 0.35), right, up, fwd, 0.105, slatThick + 0.06, 0.105, ropeSkin);
                             AddOrientedBox(ropeBuf, pR + up * (slatThick * 0.35), right, up, fwd, 0.105, slatThick + 0.06, 0.105, ropeSkin);
@@ -307,10 +346,61 @@ namespace BridgeWerks
                 }
             }
 
-            // 2. Handrail ropes, end-post tie-ins, & vertical side-dropper cords (both catenary & Tibetan V-bridge!)
+            // 2. Under-Deck Painted Warren Stiffening Truss Girder & Architectural Curbs (Grand Suspension Bridges!)
+            if (isGrand && sp.State == SpanState.Intact && rPts.Count == lPts.Count)
+            {
+                double trussDepth = Math.Clamp(0.65 + sp.Spec.Width * 0.12, 0.72, 1.15);
+                double chordR = 0.095;
+                double braceR = 0.058;
+                var down = new Vec3d(0, -trussDepth, 0);
+
+                for (int i = 0; i < n; i++)
+                {
+                    var tl0 = lPts[i] - t.Origin; var tl1 = lPts[i + 1] - t.Origin;
+                    var tr0 = rPts[i] - t.Origin; var tr1 = rPts[i + 1] - t.Origin;
+                    var bl0 = tl0 + down; var bl1 = tl1 + down;
+                    var br0 = tr0 + down; var br1 = tr1 + down;
+
+                    // Continuous painted steel top curb beam & lower stiffening chord along left and right edges
+                    AddTubeSegment(metalBuf, tl0 + new Vec3d(0, 0.08, 0), tl1 + new Vec3d(0, 0.08, 0), chordR, metalSkin);
+                    AddTubeSegment(metalBuf, tr0 + new Vec3d(0, 0.08, 0), tr1 + new Vec3d(0, 0.08, 0), chordR, metalSkin);
+                    AddTubeSegment(metalBuf, bl0, bl1, chordR * 0.92, metalSkin);
+                    AddTubeSegment(metalBuf, br0, br1, chordR * 0.92, metalSkin);
+
+                    // Vertical truss posts at station joints
+                    AddTubeSegment(metalBuf, tl0, bl0, braceR * 1.1, metalSkin);
+                    AddTubeSegment(metalBuf, tr0, br0, braceR * 1.1, metalSkin);
+
+                    // Alternating Warren-truss diagonal steel struts along both sides
+                    if ((i & 1) == 0)
+                    {
+                        AddTubeSegment(metalBuf, bl0, tl1, braceR, metalSkin);
+                        AddTubeSegment(metalBuf, br0, tr1, braceR, metalSkin);
+                    }
+                    else
+                    {
+                        AddTubeSegment(metalBuf, tl0, bl1, braceR, metalSkin);
+                        AddTubeSegment(metalBuf, tr0, br1, braceR, metalSkin);
+                    }
+
+                    // Transverse under-deck cross floor-girders connecting left & right bottom chords every 2 bays
+                    if (i % 2 == 0)
+                    {
+                        AddTubeSegment(metalBuf, bl0, br0, braceR * 1.15, metalSkin);
+                        AddTubeSegment(metalBuf, tl0 - new Vec3d(0, 0.06, 0), tr0 - new Vec3d(0, 0.06, 0), braceR * 0.95, metalSkin);
+                    }
+                }
+                // Closing vertical posts & transverse girder at far end
+                var tlN = lPts[n] - t.Origin; var trN = rPts[n] - t.Origin;
+                AddTubeSegment(metalBuf, tlN, tlN + down, braceR * 1.1, metalSkin);
+                AddTubeSegment(metalBuf, trN, trN + down, braceR * 1.1, metalSkin);
+                AddTubeSegment(metalBuf, tlN + down, trN + down, braceR * 1.15, metalSkin);
+            }
+
+            // 3. Handrails, Architectural Steel Balustrades (Grand) or Rope Handrails & V-Slings (Catenary / V-Bridge)
+            double hRail = sp.Spec.HandrailHeight > 0 ? sp.Spec.HandrailHeight : (isGrand ? 1.15 : 1.05);
             if (sp.Spec.HasHandrails && sp.State == SpanState.Intact)
             {
-                double hRail = sp.Spec.HandrailHeight > 0 ? sp.Spec.HandrailHeight : 1.05;
                 double sideSpread = isVBridge ? 0.54 : 0.0;
                 double rRad = Math.Max(0.044, (sp.Spec.Cable?.Thickness ?? 0.07) * 0.65);
                 double dropRad = Math.Max(0.028, rRad * 0.66);
@@ -336,74 +426,240 @@ namespace BridgeWerks
                     return p + side + new Vec3d(0, hRail, 0);
                 }
 
-                // Anchor end risers tying handrail endpoints cleanly down to Anchor A and Anchor B
-                AddTubeSegment(ropeBuf, lPts[0] - t.Origin, HandL(0), rRad * 0.9, ropeSkin);
-                AddTubeSegment(ropeBuf, (isVBridge ? lPts[0] : rPts[0]) - t.Origin, HandR(0), rRad * 0.9, ropeSkin);
-                AddTubeSegment(ropeBuf, lPts[n] - t.Origin, HandL(n), rRad * 0.9, ropeSkin);
-                AddTubeSegment(ropeBuf, (isVBridge ? lPts[n] : rPts[n]) - t.Origin, HandR(n), rRad * 0.9, ropeSkin);
-
-                for (int i = 0; i < n; i++)
+                if (isGrand)
                 {
-                    AddTubeSegment(ropeBuf, HandL(i), HandL(i + 1), rRad, ropeSkin);
-                    AddTubeSegment(ropeBuf, HandR(i), HandR(i + 1), rRad, ropeSkin);
-                    if (isVBridge)
+                    // Iconic Art Deco painted steel top rail, mid rail, and sturdy stanchions along both sides!
+                    double railR = 0.056;
+                    double midR = 0.032;
+                    double postR = 0.048;
+                    for (int i = 0; i < n; i++)
                     {
-                        // Thick braided foot-rope & iconic V-slings every station
-                        AddTubeSegment(ropeBuf, lPts[i] - t.Origin, lPts[i + 1] - t.Origin, Math.Max(0.055, rRad * 1.25), ropeSkin);
-                        if (i > 0)
+                        var hl0 = HandL(i); var hl1 = HandL(i + 1);
+                        var hr0 = HandR(i); var hr1 = HandR(i + 1);
+                        AddTubeSegment(metalBuf, hl0, hl1, railR, metalSkin);
+                        AddTubeSegment(metalBuf, hr0, hr1, railR, metalSkin);
+                        // Mid guardrail bar
+                        AddTubeSegment(metalBuf, hl0 - new Vec3d(0, hRail * 0.48, 0), hl1 - new Vec3d(0, hRail * 0.48, 0), midR, metalSkin);
+                        AddTubeSegment(metalBuf, hr0 - new Vec3d(0, hRail * 0.48, 0), hr1 - new Vec3d(0, hRail * 0.48, 0), midR, metalSkin);
+                        // Vertical guardrail stanchions
+                        AddTubeSegment(metalBuf, lPts[i] - t.Origin, hl0, postR, metalSkin);
+                        AddTubeSegment(metalBuf, rPts[i] - t.Origin, hr0, postR, metalSkin);
+                    }
+                    AddTubeSegment(metalBuf, lPts[n] - t.Origin, HandL(n), postR, metalSkin);
+                    AddTubeSegment(metalBuf, rPts[n] - t.Origin, HandR(n), postR, metalSkin);
+                }
+                else
+                {
+                    // Anchor end risers tying handrail endpoints cleanly down to Anchor A and Anchor B
+                    AddTubeSegment(ropeBuf, lPts[0] - t.Origin, HandL(0), rRad * 0.9, ropeSkin);
+                    AddTubeSegment(ropeBuf, (isVBridge ? lPts[0] : rPts[0]) - t.Origin, HandR(0), rRad * 0.9, ropeSkin);
+                    AddTubeSegment(ropeBuf, lPts[n] - t.Origin, HandL(n), rRad * 0.9, ropeSkin);
+                    AddTubeSegment(ropeBuf, (isVBridge ? lPts[n] : rPts[n]) - t.Origin, HandR(n), rRad * 0.9, ropeSkin);
+
+                    for (int i = 0; i < n; i++)
+                    {
+                        AddTubeSegment(ropeBuf, HandL(i), HandL(i + 1), rRad, ropeSkin);
+                        AddTubeSegment(ropeBuf, HandR(i), HandR(i + 1), rRad, ropeSkin);
+                        if (isVBridge)
+                        {
+                            AddTubeSegment(ropeBuf, lPts[i] - t.Origin, lPts[i + 1] - t.Origin, Math.Max(0.055, rRad * 1.25), ropeSkin);
+                            if (i > 0)
+                            {
+                                AddTubeSegment(ropeBuf, lPts[i] - t.Origin, HandL(i), dropRad, ropeSkin);
+                                AddTubeSegment(ropeBuf, lPts[i] - t.Origin, HandR(i), dropRad, ropeSkin);
+                            }
+                        }
+                        else if (i > 0)
                         {
                             AddTubeSegment(ropeBuf, lPts[i] - t.Origin, HandL(i), dropRad, ropeSkin);
-                            AddTubeSegment(ropeBuf, lPts[i] - t.Origin, HandR(i), dropRad, ropeSkin);
+                            AddTubeSegment(ropeBuf, rPts[i] - t.Origin, HandR(i), dropRad, ropeSkin);
                         }
-                    }
-                    else if (i > 0)
-                    {
-                        AddTubeSegment(ropeBuf, lPts[i] - t.Origin, HandL(i), dropRad, ropeSkin);
-                        AddTubeSegment(ropeBuf, rPts[i] - t.Origin, HandR(i), dropRad, ropeSkin);
                     }
                 }
             }
 
-            // 3. Overhead Suspension Main Cables & Vertical Suspender Hangers (SpanStyle.Suspension)
-            if (sp.Spec.Style == SpanStyle.Suspension && meta.Towers is { Length: >= 12 } tw)
+            // 4. Sweeping Golden Gate Overhead Main Cables, Cable-Band Clamps, Vertical Suspenders & Diagonal Backstays
+            if (isSuspension && meta.Towers is { Length: >= 12 } tw)
             {
                 var tAL = new Vec3d(tw[0], tw[1], tw[2]) - t.Origin;
                 var tAR = new Vec3d(tw[3], tw[4], tw[5]) - t.Origin;
                 var tBL = new Vec3d(tw[6], tw[7], tw[8]) - t.Origin;
                 var tBR = new Vec3d(tw[9], tw[10], tw[11]) - t.Origin;
-                double spanDist = tAL.DistanceTo(tBL);
-                double overSag = GameMath.Clamp(spanDist * 0.10, 0.4, 8.0);
-                double mainRad = Math.Max(0.068, (sp.Spec.Cable?.Thickness ?? 0.08) * 0.90);
-                double hangRad = Math.Max(0.032, mainRad * 0.50);
 
-                Vec3d Over(Vec3d a, Vec3d b, int idx)
-                {
-                    double s = (double)idx / n;
-                    return Lerp(a, b, s) - new Vec3d(0, 4 * s * (1 - s) * overSag, 0);
-                }
+                double deckMidY = ((lPts[0].Y + lPts[n].Y) * 0.5) - t.Origin.Y;
+                double towerTopY = (tAL.Y + tBL.Y) * 0.5;
+                double hTower = Math.Max(1.0, towerTopY - deckMidY);
 
-                // Tower-to-anchor backstays
-                AddTubeSegment(ropeBuf, lPts[0] - t.Origin, tAL, mainRad, ropeSkin);
-                AddTubeSegment(ropeBuf, rPts[0] - t.Origin, tAR, mainRad, ropeSkin);
-                AddTubeSegment(ropeBuf, lPts[n] - t.Origin, tBL, mainRad, ropeSkin);
-                AddTubeSegment(ropeBuf, rPts[n] - t.Origin, tBR, mainRad, ropeSkin);
+                // Authentic Golden Gate sweeping catenary: dips dramatically from tower saddles down to ~1.35m above midspan!
+                double overSag = isGrand || hTower >= 5.0
+                    ? GameMath.Clamp(hTower - 1.35, 0.5, Math.Max(0.8, hTower - 1.15))
+                    : GameMath.Clamp(hTower * 0.58, 0.35, Math.Max(0.4, hTower - 0.55));
 
+                double mainRad = isGrand
+                    ? Math.Max(0.115, (sp.Spec.Cable?.Thickness ?? 0.08) * 1.50)
+                    : Math.Max(0.068, (sp.Spec.Cable?.Thickness ?? 0.08) * 0.92);
+                double hangRad = isGrand ? Math.Max(0.036, mainRad * 0.34) : Math.Max(0.032, mainRad * 0.50);
+
+                Vec3d Over(Vec3d a, Vec3d b, double s) =>
+                    Lerp(a, b, s) - new Vec3d(0, 4.0 * s * (1.0 - s) * overSag, 0);
+
+                // Main span sweeping catenary cables + vertical suspenders + painted steel cable-band clamps!
+                int clampStep = n > 28 ? 2 : 1;
                 for (int i = 0; i < n; i++)
                 {
-                    var oL0 = Over(tAL, tBL, i); var oL1 = Over(tAL, tBL, i + 1);
-                    var oR0 = Over(tAR, tBR, i); var oR1 = Over(tAR, tBR, i + 1);
+                    double s0 = (double)i / n, s1 = (double)(i + 1) / n;
+                    var oL0 = Over(tAL, tBL, s0); var oL1 = Over(tAL, tBL, s1);
+                    var oR0 = Over(tAR, tBR, s0); var oR1 = Over(tAR, tBR, s1);
                     AddTubeSegment(ropeBuf, oL0, oL1, mainRad, ropeSkin);
                     AddTubeSegment(ropeBuf, oR0, oR1, mainRad, ropeSkin);
-                    if (i > 0)
+
+                    if (i > 0 && (i % clampStep == 0 || !isGrand))
                     {
-                        AddTubeSegment(ropeBuf, lPts[i] - t.Origin, oL0, hangRad, ropeSkin);
-                        AddTubeSegment(ropeBuf, rPts[i] - t.Origin, oR0, hangRad, ropeSkin);
+                        var dL = lPts[i] - t.Origin;
+                        var dR = rPts[i] - t.Origin;
+                        AddTubeSegment(ropeBuf, dL, oL0, hangRad, ropeSkin);
+                        AddTubeSegment(ropeBuf, dR, oR0, hangRad, ropeSkin);
+
+                        // Painted riveted steel cable-band clamps wrapping the sweeping main cable at every suspender joint
+                        if (isGrand)
+                        {
+                            var dirL = (oL1 - Over(tAL, tBL, Math.Max(0, (double)(i - 1) / n)));
+                            if (dirL.Length() > 1e-4) dirL.Normalize(); else dirL = new Vec3d(0, 0, 1);
+                            AddCollar(metalBuf, oL0, dirL, mainRad * 1.55, 0.26, metalSkin);
+                            AddCollar(metalBuf, oR0, dirL, mainRad * 1.55, 0.26, metalSkin);
+                        }
                     }
+                }
+
+                // Backstay cables: sweeping curved catenary down to Shoreline Anchorages (if built), or direct tower tie-backs!
+                if (meta.Backstays is { Length: >= 12 } bs)
+                {
+                    var bAL = new Vec3d(bs[0], bs[1], bs[2]) - t.Origin;
+                    var bAR = new Vec3d(bs[3], bs[4], bs[5]) - t.Origin;
+                    var bBL = new Vec3d(bs[6], bs[7], bs[8]) - t.Origin;
+                    var bBR = new Vec3d(bs[9], bs[10], bs[11]) - t.Origin;
+
+                    AddSweepingBackstay(tAL, bAL, mainRad, hangRad, isGrand, ropeSkin, metalSkin, t.Origin, lPts[0].Y);
+                    AddSweepingBackstay(tAR, bAR, mainRad, hangRad, isGrand, ropeSkin, metalSkin, t.Origin, rPts[0].Y);
+                    AddSweepingBackstay(tBL, bBL, mainRad, hangRad, isGrand, ropeSkin, metalSkin, t.Origin, lPts[n].Y);
+                    AddSweepingBackstay(tBR, bBR, mainRad, hangRad, isGrand, ropeSkin, metalSkin, t.Origin, rPts[n].Y);
+                }
+                else
+                {
+                    // Classic tower-to-anchor backstays when no separate shoreline anchorage was placed
+                    AddTubeSegment(ropeBuf, lPts[0] - t.Origin, tAL, mainRad, ropeSkin);
+                    AddTubeSegment(ropeBuf, rPts[0] - t.Origin, tAR, mainRad, ropeSkin);
+                    AddTubeSegment(ropeBuf, lPts[n] - t.Origin, tBL, mainRad, ropeSkin);
+                    AddTubeSegment(ropeBuf, rPts[n] - t.Origin, tBR, mainRad, ropeSkin);
+                }
+            }
+
+            // 5. Hung Glowing Bridge Lanterns along left & right handrail posts (meta.Lanterns)
+            if (meta.Lanterns is { Count: > 0 } && sp.State == SpanState.Intact && rPts.Count == lPts.Count)
+            {
+                var upAxis = new Vec3d(0, 1, 0);
+                foreach (int idx in meta.Lanterns)
+                {
+                    if (idx < 0 || idx >= n) continue;
+                    var pL = Lerp(lPts[idx], lPts[idx + 1], 0.5) - t.Origin;
+                    var pR = Lerp(rPts[idx], rPts[idx + 1], 0.5) - t.Origin;
+                    var right = pR - pL;
+                    double rl = right.Length();
+                    if (rl < 1e-4) continue;
+                    right *= 1.0 / rl;
+                    var fwd = Cross(upAxis, right);
+                    if (fwd.Length() > 1e-4) fwd.Normalize(); else fwd = new Vec3d(0, 0, 1);
+
+                    AddDeckLantern(pL + new Vec3d(0, hRail, 0), right, upAxis, fwd, metalSkin, glowSkin);
+                    AddDeckLantern(pR + new Vec3d(0, hRail, 0), right * -1, upAxis, fwd, metalSkin, glowSkin);
                 }
             }
 
             Upload(t.Wood, woodBuf);
             Upload(t.Rope, ropeBuf);
+            Upload(t.Metal, metalBuf);
+            Upload(t.Glow, glowBuf);
+        }
+
+        void AddSweepingBackstay(Vec3d towerTop, Vec3d shoreAnc, double mainRad, double hangRad, bool isGrand,
+            TextureAtlasPosition ropeSkin, TextureAtlasPosition metalSkin, Vec3d origin, double deckWorldY)
+        {
+            double dist = towerTop.DistanceTo(shoreAnc);
+            if (dist < 0.5) return;
+            double horizDist = Math.Sqrt((towerTop.X - shoreAnc.X) * (towerTop.X - shoreAnc.X) + (towerTop.Z - shoreAnc.Z) * (towerTop.Z - shoreAnc.Z));
+            int segs = GameMath.Clamp((int)Math.Ceiling(dist / 2.2), 4, 16);
+            double sag = horizDist > 2.5 ? GameMath.Clamp(horizDist * 0.055, 0.25, 2.6) : 0.0;
+
+            Vec3d Pt(double s) => Lerp(towerTop, shoreAnc, s) - new Vec3d(0, 4.0 * s * (1.0 - s) * sag, 0);
+            var ba = capi?.World?.BlockAccessor;
+
+            for (int i = 0; i < segs; i++)
+            {
+                double s0 = (double)i / segs, s1 = (double)(i + 1) / segs;
+                var a = Pt(s0);
+                var b = Pt(s1);
+                AddTubeSegment(ropeBuf, a, b, mainRad, ropeSkin);
+
+                if (isGrand && i > 0 && i < segs && i % 2 == 0)
+                {
+                    var dir = b - a;
+                    if (dir.Length() > 1e-4) dir.Normalize();
+                    AddCollar(metalBuf, a, dir, mainRad * 1.5, 0.24, metalSkin);
+
+                    // If player built a solid approach viaduct/road beneath the backstay, drop a vertical approach suspender right down to it!
+                    if (ba != null && horizDist > 3.5)
+                    {
+                        double wx = origin.X + a.X;
+                        double wz = origin.Z + a.Z;
+                        double wy = origin.Y + a.Y;
+                        int bx = (int)Math.Floor(wx);
+                        int bz = (int)Math.Floor(wz);
+                        int topScan = Math.Min((int)Math.Floor(wy) - 1, (int)Math.Floor(deckWorldY) + 2);
+                        int botScan = Math.Max(1, (int)Math.Floor(deckWorldY) - 4);
+                        for (int y = topScan; y >= botScan; y--)
+                        {
+                            var blk = ba.GetBlock(bx, y, bz);
+                            if (blk != null && blk.BlockId != 0 && blk.SideSolid[BlockFacing.UP.Index])
+                            {
+                                var roadPt = new Vec3d(a.X, (y + 1.0) - origin.Y, a.Z);
+                                if (a.Y - roadPt.Y > 0.6)
+                                    AddTubeSegment(ropeBuf, roadPt, a, hangRad, ropeSkin);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Forged anchor clevis collar at the shoreline anchorage end
+            if (isGrand)
+            {
+                var endDir = shoreAnc - Pt((double)(segs - 1) / segs);
+                if (endDir.Length() > 1e-4) endDir.Normalize();
+                AddCollar(metalBuf, shoreAnc, endDir, mainRad * 1.85, 0.38, metalSkin);
+            }
+        }
+
+        void AddDeckLantern(Vec3d railTop, Vec3d inward, Vec3d up, Vec3d fwd, TextureAtlasPosition metalSkin, TextureAtlasPosition glowSkin)
+        {
+            // Forged Art Deco lamp post rising 0.95m above handrail with inward swan-neck bracket
+            var postTop = railTop + up * 0.92;
+            var armEnd = postTop + inward * 0.24;
+            AddTubeSegment(metalBuf, railTop - up * 0.08, postTop, 0.042, metalSkin);
+            AddTubeSegment(metalBuf, postTop, armEnd, 0.036, metalSkin);
+            // Lantern cap + glowing amber glass globe + base finial
+            var lampCenter = armEnd - up * 0.22;
+            AddOrientedBox(metalBuf, lampCenter + up * 0.16, inward, up, fwd, 0.24, 0.07, 0.24, metalSkin);
+            AddOrientedBox(glowBuf, lampCenter, inward, up, fwd, 0.19, 0.26, 0.19, glowSkin);
+            AddOrientedBox(metalBuf, lampCenter - up * 0.15, inward, up, fwd, 0.22, 0.06, 0.22, metalSkin);
+        }
+
+        static void AddCollar(MeshData dst, Vec3d center, Vec3d axis, double rad, double length, TextureAtlasPosition skin)
+        {
+            var refUp = Math.Abs(axis.Y) < 0.9 ? new Vec3d(0, 1, 0) : new Vec3d(1, 0, 0);
+            var right = Cross(axis, refUp); right.Normalize();
+            var up = Cross(right, axis); up.Normalize();
+            AddOrientedBox(dst, center, right, up, axis, rad * 2, rad * 2, length, skin);
         }
 
         void BuildPreviewMesh(EntityPlayer me)
@@ -435,6 +691,8 @@ namespace BridgeWerks
                 AddTubeSegment(ropeBuf, c0 + side, c1 + side, 0.040, skin);
             }
             previewTrack.Wood.Drop();
+            previewTrack.Metal.Drop();
+            previewTrack.Glow.Drop();
             Upload(previewTrack.Rope, ropeBuf);
         }
 
@@ -530,12 +788,12 @@ namespace BridgeWerks
 
                 if (!tracks.TryGetValue(sp.Id, out var t)) tracks[sp.Id] = t = new Track();
                 long sig = ComputeSignature(sp, lPts, rPts);
-                if (sig != t.Sig || (t.Wood.Mesh == null && t.Rope.Mesh == null))
+                if (sig != t.Sig || !t.HasAny)
                 {
                     t.Sig = sig;
                     BuildSpanMesh(sp, lPts, rPts, t);
                 }
-                if (t.Wood.Mesh != null || t.Rope.Mesh != null)
+                if (t.HasAny)
                 {
                     if (!shadow && now - t.LitAt > 0.6)
                     {
@@ -559,10 +817,13 @@ namespace BridgeWerks
             IShaderProgram before = null, dark = null;
             IStandardShaderProgram prog = null;
             float[] vp = null;
+            var noGlow = new Vec4f();
+            var warmGlow = new Vec4f(1.0f, 0.82f, 0.42f, 0.95f);
 
-            void DrawSlot(MeshSlot slot, Vec4f light, Vec3d origin)
+            void DrawSlot(MeshSlot slot, Vec4f light, Vec3d origin, bool emissive)
             {
                 if (slot.Mesh == null || slot.Mesh.Disposed) return;
+                if (shadow && emissive) return;
                 if (shadow)
                 {
                     if (dark == null)
@@ -586,9 +847,9 @@ namespace BridgeWerks
                         prog.ProjectionMatrix = render.CurrentProjectionMatrix;
                         prog.AlphaTest = 0.05f;
                         prog.TempGlowMode = 0;
-                        prog.RgbaGlowIn = new Vec4f();
                     }
-                    prog.RgbaLightIn = light;
+                    prog.RgbaLightIn = emissive ? new Vec4f(1f, 1f, 1f, 1f) : light;
+                    prog.RgbaGlowIn = emissive ? warmGlow : noGlow;
                     prog.ModelMatrix = model;
                     prog.Tex2D = slot.AtlasTexId;
                     render.RenderMesh(slot.Mesh);
@@ -599,8 +860,10 @@ namespace BridgeWerks
             {
                 Mat4f.Identity(model);
                 Mat4f.Translate(model, model, (float)(t.Origin.X - cam.X), (float)(t.Origin.Y - cam.Y), (float)(t.Origin.Z - cam.Z));
-                DrawSlot(t.Wood, t.Light, t.Origin);
-                DrawSlot(t.Rope, t.Light, t.Origin);
+                DrawSlot(t.Wood, t.Light, t.Origin, false);
+                DrawSlot(t.Rope, t.Light, t.Origin, false);
+                DrawSlot(t.Metal, t.Light, t.Origin, false);
+                DrawSlot(t.Glow, t.Light, t.Origin, true);
             }
             prog?.Stop();
             if (dark != null) { dark.Stop(); before?.Use(); }

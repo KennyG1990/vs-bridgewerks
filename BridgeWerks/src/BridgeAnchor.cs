@@ -12,7 +12,7 @@ using Vintagestory.API.Server;
 
 namespace BridgeWerks
 {
-    /// <summary>Bridge Anchor Post and Cliff/Hull Eyebolt block: right-click with RopeWerks coils to string cables, with planks to feed slats across, or Ctrl+RMB to dismantle empty bridges.</summary>
+    /// <summary>Bridge Anchor Post and Cliff/Hull Eyebolt block: right-click with RopeWerks coils to string cables, with deck materials to feed across, or Ctrl+RMB to dismantle empty bridges.</summary>
     public sealed class BlockAnchor : Block
     {
         public bool IsEyebolt => Code?.Path?.StartsWith("eyebolt", StringComparison.Ordinal) == true;
@@ -55,7 +55,7 @@ namespace BridgeWerks
         }
     }
 
-    /// <summary>Anchor block entity: displays attached span info (length, slat count, load kg, strain %) in the block info HUD.</summary>
+    /// <summary>Anchor block entity: displays attached span info (length, deck count, load kg, strain %) in the block info HUD.</summary>
     public sealed class AnchorEntity : BlockEntity
     {
         public override void GetBlockInfo(IPlayer forPlayer, StringBuilder dsc)
@@ -73,11 +73,12 @@ namespace BridgeWerks
             }
             foreach (var sp in attached)
             {
+                var meta = SpanMeta.Unpack(sp.Note);
                 int planked = sp.Planks.Count(p => p);
                 string styleName = sp.Spec.Style switch
                 {
                     SpanStyle.VBridge => "Tibetan V-Bridge",
-                    SpanStyle.Suspension => "Suspension Bridge",
+                    SpanStyle.Suspension => meta.Truss ? "Grand Suspension Bridge" : "Suspension Bridge",
                     _ => "Rope Bridge"
                 };
                 dsc.AppendLine(Lang.Get("bridgewerks:hint-span-info",
@@ -91,8 +92,39 @@ namespace BridgeWerks
         }
     }
 
-    /// <summary>Suspension Tower Saddle placed atop cliff or pier towers directly above bridge anchors to carry overhead main cables.</summary>
-    public sealed class BlockSaddle : Block
+    /// <summary>Suspension Tower Saddle placed atop cliff or pier towers above bridge anchors to carry overhead main cables.</summary>
+    public class BlockSaddle : Block
     {
+        public virtual bool IsGrand => false;
+        public virtual string Paint => "iron";
+        public virtual double CableSeatY => 0.65;
+    }
+
+    /// <summary>Monumental Grand Cable Saddle crowning Art Deco suspension towers (supports 2..64 block tower height, painted trusses, and sweeping backstays).</summary>
+    public sealed class BlockGrandSaddle : BlockSaddle
+    {
+        public override bool IsGrand => true;
+        public override string Paint => Variant != null && Variant.TryGetValue("paint", out var p) ? p : "iron";
+        public override double CableSeatY => 0.72;
+
+        public override string GetPlacedBlockInfo(IWorldAccessor world, BlockPos pos, IPlayer forPlayer)
+        {
+            string baseInfo = base.GetPlacedBlockInfo(world, pos, forPlayer);
+            return string.IsNullOrEmpty(baseInfo)
+                ? Lang.Get("bridgewerks:hint-grandsaddle-info", Paint)
+                : baseInfo + "\n" + Lang.Get("bridgewerks:hint-grandsaddle-info", Paint);
+        }
+    }
+
+    /// <summary>Massive shoreline granite & iron ground cable anchorage receiving sweeping diagonal suspension backstays.</summary>
+    public sealed class BlockAnchorage : Block
+    {
+        public override string GetPlacedBlockInfo(IWorldAccessor world, BlockPos pos, IPlayer forPlayer)
+        {
+            string baseInfo = base.GetPlacedBlockInfo(world, pos, forPlayer);
+            return string.IsNullOrEmpty(baseInfo)
+                ? Lang.Get("bridgewerks:hint-anchorage-info")
+                : baseInfo + "\n" + Lang.Get("bridgewerks:hint-anchorage-info");
+        }
     }
 }
