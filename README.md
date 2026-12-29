@@ -10,7 +10,7 @@
 
 </div>
 
-**BridgeWerks** is a Vintage Story `1.22.7+` mod built directly on top of **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** and **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)**. It reuses RopeWerks' coils, strengths, and cutting mechanics without duplicating physics or rigging code.
+**BridgeWerks** is a Vintage Story `1.22.8+` mod built directly on top of **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** and **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)**. It reuses RopeWerks' coils, strengths, and cutting mechanics without duplicating physics or rigging code.
 
 - **Real catenary sag & live footing:** Bridges dip under every step, sway gently in wind, and hold both players and villagers/traders.
 - **No arbitrary length cap (auto-splicing coils):** Span whatever gap your RopeWerks coils can reach — matching coils in your inventory automatically splice together for 100+ block crossings, governed naturally by real material weight and breaking strength.
@@ -112,9 +112,9 @@ Cable strengths come directly from **RopeWerks**: Reed (`0.5 t`), Leather (`1 t`
 
 ## Dependencies
 
-- **Vintage Story** `1.22.7+`
-- **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics` `0.3.0-rc.9+` with `ISpan` support)
-- **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks` `0.1.0-rc.8+`)
+- **Vintage Story** `1.22.8+`
+- **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics` `0.3.0-rc.10+` with `ISpan` support)
+- **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks` `0.1.0-rc.9+`)
 
 ---
 
