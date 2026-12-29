@@ -7,14 +7,14 @@ Applies [Universal AI Task Workflow v4](https://github.com/KennyG1990/Dev/blob/m
 - **Project ID:** `vs-bridgewerks` (`modid: bridgewerks`)
 - **Repository:** `https://github.com/KennyG1990/vs-bridgewerks` (public)
 - **Owner:** Moshine (`KennyG1990`)
-- **Objective & Scope:** Dependent Vintage Story `1.22.7+` rope bridge mod built cleanly on top of `atlasphysics` and `ropewerks` without duplicating physics, collision, or rope-cutting logic. See [docs/NORTH-STAR.md](docs/NORTH-STAR.md).
+- **Objective & Scope:** Dependent Vintage Story `1.22.8+` rope bridge mod built cleanly on top of `atlasphysics` and `ropewerks` without duplicating physics, collision, or rope-cutting logic. See [docs/NORTH-STAR.md](docs/NORTH-STAR.md).
 - **Accepted Decisions:**
   - Approach 2 (lightweight walkable XPBD cable-and-slat `ISpan` primitive in Atlas Core + slim RopeWerks coils/cutting + BridgeWerks gameplay/rendering mod on top).
   - Dynamic procedural span length with no arbitrary block cap — span station spacing scales smoothly with length, while real RopeWerks coil weight and breaking strength naturally limit what each material can carry.
   - No gameplay slash commands; diegetic piece-by-piece building by hand plus an anchor-feed option to slide planks out across long gaps.
   - Missing/broken planks come from intentional gaps, axe/combat damage, or overload snaps only (no silent seasonal decay/rot).
   - Real `IRope` backing cables so RopeWerks' knife (rope) and chisel + offhand hammer (chain) cut bridge cables natively; protect decked bridge cables from accidental `Ctrl+RMB` coil-up while allowing clean unoccupied dismantle.
-  - Atlas Core `ISpan` support is merged into `KennyG1990/vs-atlas-core` `main` (`0.3.0-rc.9+`).
+  - Atlas Core `ISpan` support is merged into `KennyG1990/vs-atlas-core` `main` (`0.3.0-rc.10+`).
 
 ## 2. Records
 
@@ -28,7 +28,7 @@ Applies [Universal AI Task Workflow v4](https://github.com/KennyG1990/Dev/blob/m
 
 - **Protected Paths:** Never modify `%APPDATA%\Vintagestory`. Coordinate before editing shared files in `vs-atlas-core` (preserve any uncommitted WIP from other agents/sessions; keep Atlas Core strictly physics-only). Never commit secrets, personal names, or `vs-live` editor code.
 - **Branching & Releases:** Public GitHub Releases and ModDB uploads require explicit owner authorization (**Red**).
-- **Independent Verification:** Agents own automated, live editor, and independent read-only verification. Use `Status: Review` strictly for cross-agent peer review (`Awaiting: Claude|Gemini|Codex`), never `Awaiting: Ken` (Ken retired routine human review gates on 2026-12-28), and close verified work directly to `Status: Done` / `Awaiting: Nobody`.
+- **Independent Verification:** Agents own automated, live editor, and independent read-only verification. Use `Status: Review` strictly for cross-agent peer review (`Awaiting: Claude|Gemini|Codex`), never for the owner (there is no routine human review), and close verified work directly to `Status: Done` / `Awaiting: Nobody`.
 
 ## 4. Resources
 
