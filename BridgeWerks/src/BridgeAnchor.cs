@@ -69,6 +69,7 @@ namespace BridgeWerks
             if (attached.Count == 0)
             {
                 dsc.AppendLine(Lang.Get("bridgewerks:hint-anchor-string"));
+                if (BridgeSystem.SecondPost(Api.World.BlockAccessor, Pos) == null) dsc.AppendLine(Lang.Get("bridgewerks:info-one-post"));
                 return;
             }
             foreach (var sp in attached) Describe(sp, dsc);
