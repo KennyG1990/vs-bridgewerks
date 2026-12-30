@@ -159,6 +159,7 @@ namespace BridgeWerks
             var fromTwo = BridgeSystem.SecondPost(ba, from, post); var postTwo = post == null ? null : BridgeSystem.SecondPost(ba, post, from, p => !p.Equals(fromTwo));
             bool fromPair = preview.Pair || fromTwo != null, postPair = post == null || postTwo != null, pairs = fromTwo != null && postPair;
             if (!fromPair || !postPair) { outlook = (across, rise, post?.Copy(), Lang.Get("bridgewerks:" + (fromTwo == null && !postPair && BridgeSystem.OneBank(from, post) ? "same-bank" : postPair ? "second-post-there" : fromPair ? "second-post-here" : "second-post-both")), capi.ElapsedMilliseconds); return outlook.Says; }
+            if (pairs && post != null && BridgeSystem.WiderThanLong(post.dimension == 0 ? from.DistanceTo(post) : a.DistanceTo(b), from, fromTwo, post, postTwo)) { outlook = (across, rise, post.Copy(), Lang.Get("bridgewerks:wider-than-long"), capi.ElapsedMilliseconds); return outlook.Says; }
             double width = preview.Pair || fromTwo == null ? preview.Width : from.DistanceTo(fromTwo);
             // Over two posts both saddles count, and the lower one decides.
             if (TowerOver(from, pairs ? fromTwo : null) is { } here && (post == null ? here : TowerOver(post, pairs ? postTwo : null)) is { } there)
