@@ -30,7 +30,9 @@ namespace BridgeWerks
             public readonly MeshSlot Glow = new();
             public Vec3d Origin = new();
             public Vec4f Light = new(1, 1, 1, 1);
-            public double LitAt = -9;
+            public double LitAt = -9, LookAt;
+            /// <summary>Within sight. One that is not is looked at twice a second, for every question about the shape of a bridge makes a new list of points.</summary>
+            public bool Near;
             public long Sig;
             public bool HasAny => Deck.Values.Any(d => d.Mesh != null) || Rope.Mesh != null || Metal.Mesh != null || Glow.Mesh != null;
             public void Drop() { foreach (var d in Deck.Values) d.Drop(); Rope.Drop(); Metal.Drop(); Glow.Drop(); }
@@ -115,7 +117,7 @@ namespace BridgeWerks
 
             foreach (var sp in atlas.Spans)
             {
-                if (sp.Spec.Style == SpanStyle.VBridge) continue;
+                if (sp.Spec.Style == SpanStyle.VBridge || !BridgeSystem.Ours(sp)) continue;
                 if (!sp.Nearest(eye, look, bestAway, out int slat, out _, out double away)) continue;
 
                 var meta = SpanMeta.Unpack(sp.Note);
@@ -187,7 +189,7 @@ namespace BridgeWerks
             double best = Math.Min(BridgeSystem.Reach, capi.World.Player.WorldData.PickingRange);
             if (bsel is { Position: { } wall, HitPosition: { } h } && !atlas.TryFindAboard(wall, out _, out _)) best = Math.Min(best, new Vec3d(wall.X + h.X, wall.InternalY + h.Y, wall.Z + h.Z).DistanceTo(eye) + .35);
             ISpan span = null;
-            if (emptyHand) foreach (var sp in atlas.Spans) if (sp.Nearest(eye, look, best, out _, out _, out double away)) { best = away; span = sp; }
+            if (emptyHand) foreach (var sp in atlas.Spans) if (BridgeSystem.Ours(sp) && sp.Nearest(eye, look, best, out _, out _, out double away)) { best = away; span = sp; }
             IRope hit = null; double hitAlong = 0, close = 1;
             foreach (var rope in atlas.Ropes)
             {
@@ -197,7 +199,7 @@ namespace BridgeWerks
             }
             if (hit == null) return (span, false);
             bool knot = hitAlong < .6 || hitAlong > hit.Length - .6;
-            return (emptyHand || knot ? atlas.Spans.FirstOrDefault(sp => sp.LeftRopeId == hit.Id || sp.RightRopeId == hit.Id) : null, knot);
+            return (emptyHand || knot ? atlas.Spans.FirstOrDefault(sp => BridgeSystem.Ours(sp) && (sp.LeftRopeId == hit.Id || sp.RightRopeId == hit.Id)) : null, knot);
         }
 
         void OnMouseDown(MouseEvent e)
@@ -251,7 +253,7 @@ namespace BridgeWerks
 
             // 2. Protect bridge backing cables from accidental RopeWerks single-cable CoilUp: Ctrl+RMB on any span routes to clean bridge dismantle!
             // With something in the hand only at the knots, where RopeWerks would coil up a single cable.
-            bool ctrlKey = capi.Input.KeyboardKeyStateRaw[(int)GlKeys.ControlLeft] || capi.Input.KeyboardKeyStateRaw[(int)GlKeys.ControlRight] || capi.Input.KeyboardKeyState[(int)GlKeys.ControlLeft] || capi.Input.KeyboardKeyState[(int)GlKeys.ControlRight];
+            bool ctrlKey = capi.Input.KeyboardKeyStateRaw[(int)GlKeys.ControlLeft] || capi.Input.KeyboardKeyStateRaw[(int)GlKeys.ControlRight] || capi.Input.KeyboardKeyState[(int)GlKeys.ControlLeft] || capi.Input.KeyboardKeyState[(int)GlKeys.ControlRight] || me.Controls.CtrlKey;
             if ((stack == null ? ctrl : ctrlKey && aimedSpan == null) && InView(me, bsel, stack == null).Bridge is { } hitSpan)
             {
                 e.Handled = true;
@@ -282,7 +284,7 @@ namespace BridgeWerks
         {
             var bsel = capi.World.Player.CurrentBlockSelection ?? me.BlockSelection;
             if (bsel?.Position is { } bp && capi.World.BlockAccessor.GetBlock(bp) is BlockAnchor)
-                return new Vec3d(bp.X + 0.5, bp.InternalY + 0.78, bp.Z + 0.5);
+                return atlas.TryFindAboard(bp, out var ship, out var cell) ? ship.LocalToWorld(new Vec3d(cell.X + 0.5, cell.Y + 0.78, cell.Z + 0.5)) : new Vec3d(bp.X + 0.5, bp.InternalY + 0.78, bp.Z + 0.5);
             return me.Pos.XYZ.AddCopy(0, 1.0, 0);
         }
 
@@ -842,14 +844,18 @@ namespace BridgeWerks
             }
 
             var draw = new List<Track>();
-            foreach (var sp in spans)
+            // The shadows come first in every picture. They take the bridges as they were in the one before.
+            if (shadow) { foreach (var sp in spans) if (tracks.TryGetValue(sp.Id, out var t) && t.Near && t.HasAny) draw.Add(t); }
+            else foreach (var sp in spans)
             {
+                if (!tracks.TryGetValue(sp.Id, out var t)) tracks[sp.Id] = t = new Track();
+                if (!t.Near && now < t.LookAt) continue;
                 var lPts = sp.LeftPoints;
                 if (lPts.Count < 2) continue;
+                t.Near = lPts[lPts.Count / 2].SquareDistanceTo(cam.X, cam.Y, cam.Z) <= (double)RenderRange * RenderRange; t.LookAt = now + 0.5;
+                if (!t.Near) continue;
                 var rPts = sp.RightPoints;
-                if (lPts[lPts.Count / 2].SquareDistanceTo(cam.X, cam.Y, cam.Z) > RenderRange * RenderRange) continue;
 
-                if (!tracks.TryGetValue(sp.Id, out var t)) tracks[sp.Id] = t = new Track();
                 long sig = ComputeSignature(sp, lPts, rPts);
                 if (sig != t.Sig || !t.HasAny)
                 {
@@ -858,7 +864,7 @@ namespace BridgeWerks
                 }
                 if (t.HasAny)
                 {
-                    if (!shadow && now - t.LitAt > 0.6)
+                    if (now - t.LitAt > 0.6)
                     {
                         t.LitAt = now;
                         var mid = lPts[lPts.Count / 2];
