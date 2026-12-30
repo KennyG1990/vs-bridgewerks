@@ -151,21 +151,25 @@ namespace BridgeWerks
 
             // With a saddle over both banks it will be a suspension bridge, and that is as strong as its towers are tall. On the way over, the other tower is taken to be like this one.
             double main = 0, towerRise = 0; string says = "hint-outlook";
-            if (TowerOver(new BlockPos((int)Math.Floor(a.X), (int)Math.Floor(a.Y), (int)Math.Floor(a.Z), 0)) is { } here && (post == null ? here : TowerOver(post)) is { } there)
+            var from = new BlockPos((int)Math.Floor(a.X), (int)Math.Floor(a.Y), (int)Math.Floor(a.Z), 0); var ba = capi.World.BlockAccessor;
+            // Each bank has one post or two. The bridge hangs on two only when both banks have them.
+            var (fromTwo, postTwo) = (BridgeSystem.SiblingOf(ba, from), post == null ? null : BridgeSystem.SiblingOf(ba, post)); bool pairs = fromTwo != null && (post == null || postTwo != null);
+            if (TowerOver(from, pairs ? fromTwo : null) is { } here && (post == null ? here : TowerOver(post, pairs ? postTwo : null)) is { } there)
             {
                 (main, towerRise) = (Rigger.MainSag(across, here, there), post == null ? 0 : rise + there - here);
                 says = post == null ? "hint-outlook-towers" : "hint-outlook-main";
             }
             double length = Math.Sqrt(across * across + rise * rise) * (main > 0 ? 1.015 : 1.06) + .15;
             double kg = Rigger.Bears(new Rigger.Hung(across, rise, length, 2, length * (18 * preview.Width / 1.4 + 2 * preview.KgPerBlock), preview.Breaks, preview.Stretch), main, towerRise);
+            if (pairs && post != null && Rigger.Askew(from.ToVec3d(), fromTwo.ToVec3d(), post.ToVec3d(), postTwo.ToVec3d()) && Rigger.Askew(from.ToVec3d(), fromTwo.ToVec3d(), postTwo.ToVec3d(), post.ToVec3d())) says = "hint-outlook-askew";
             outlook = (across, rise, post?.Copy(), kg < 10 ? Lang.Get("bridgewerks:hint-outlook-none") : Lang.Get("bridgewerks:" + says, AnchorEntity.Kilos(Math.Floor(kg / 10) * 10), AnchorEntity.Kilos(Math.Floor(Rigger.Moving(kg, main > 0) / 10) * 10)));
             return outlook.Says;
         }
 
         /// <summary>How high the saddle over a post, or over the second post of the same bank, holds the main cable over the knots of the deck.</summary>
-        double? TowerOver(BlockPos post)
+        double? TowerOver(BlockPos post, BlockPos beside)
         {
-            var ba = capi.World.BlockAccessor; var at = BridgeSystem.SaddleOver(ba, post) ?? (BridgeSystem.SiblingOf(ba, post) is { } beside ? BridgeSystem.SaddleOver(ba, beside) : null);
+            var ba = capi.World.BlockAccessor; var at = BridgeSystem.SaddleOver(ba, post) ?? (beside == null ? null : BridgeSystem.SaddleOver(ba, beside));
             return at != null && ba.GetBlock(at) is BlockSaddle s ? at.Y + s.CableSeatY - post.Y - .78 : null;
         }
 
