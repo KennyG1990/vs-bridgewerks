@@ -223,7 +223,7 @@ namespace BridgeRobot
 
         IEnumerable<double> All()
         {
-            foreach (var w in Ground(60)) yield return w; Blow("still"); yield return 1;
+            foreach (var w in Ground(62)) yield return w; Blow("still"); yield return 1;
             Recipes();
             int id = 900001; Somebody New(params ItemStack[] what) { var p = Person("robot" + id, id++); Fill(p, what); return p; }
 
@@ -376,6 +376,18 @@ namespace BridgeRobot
             { var far = B(59, 3); foreach (var q in new[] { A(59), A(59).AddCopy(0, 0, 4), far, far.AddCopy(0, 0, 1) }) { for (int i = 1; i < 4; i++) Set("game:rock-granite", q.AddCopy(0, -i, 0)); Set("bridgewerks:anchor-east", q); }
               int On(ISpan b) => b == null ? 0 : new[] { b.ALeft, b.ARight, b.BLeft, b.BRight }.Select(e => e.Cell).Distinct().Count(); var p = New(Coil("flax", 40)); Coils(p, A(59)); Coils(p, far); int over = On(SpanAt(far)); bridges.OnAnchorDismantle(p.Player, At(far)); Coils(p, far); Coils(p, A(59)); int back = On(SpanAt(far)); bridges.OnAnchorDismantle(p.Player, At(far)); var wide = A(59).AddCopy(0, 0, 4); Coils(p, wide); Coils(p, far.AddCopy(0, 0, 1)); int outer = On(SpanAt(far));
               Check("a wide bank finds its second post past the ones across a narrow gap", over == 4 && back == 4 && outer == 4, $"on {over} posts strung from here, on {back} from there, on {outer} from the outer posts; last told: {p.Last}"); }
+
+            // --- lanes 60 and 61: a bridge that lost one rope gets a new one
+            { Posts(60, 10); var p = New(Coil("flax", 22), Stack("game:plank-oak", 40)); var first = Has(p); var s = String(p, 60, 10); Feed(p, A(60), s, "game:plank"); int laid = s.Planks.Count(x => x); void With(string kind, BlockPos at) { Hold(p, kind); p.Body.Pos.SetPos(at.X + .5, at.Y, at.Z + 1.5); bridges.OnAnchorCoil(p.Player, p.Hand, At(at), false); }
+              double Askew() => Math.Abs(s.LeftPoints[s.LeftPoints.Count / 2].Y - s.RightPoints[s.RightPoints.Count / 2].Y); atlas.PartRope(s.RightRopeId, s.Length * .6); yield return 3; var hurt = s.State; double tilt = Askew(); var torn = s.RightRopeId;
+              p.Bar.First(x => x.Empty).Itemstack = Coil("reed", 12); p.Bar.First(x => x.Empty).Itemstack = Coil("flax", 12); var had = Has(p); With("ropewerks:coil-reed", B(60, 10)); With("ropewerks:coil-reed", A(60)); bool refused = p.Last == "bridgewerks-mend-other-rope" && s.State == hurt && Same(had, Has(p), .05);
+              With("ropewerks:coil-flax", A(60)); bool whole = s.State == SpanState.Intact && s.RightRopeId != torn && atlas.GetRope(torn) == null && atlas.GetRope(s.RightRopeId) != null; string told = p.Last; bool even = Same(had, Has(p), .05); int pieces = p.Bar.Count(x => x.Itemstack?.Collectible.Code.Path == "coil-flax"); yield return 8; double level = Askew();
+              Check("a rope of another kind does not go in the place of a torn one", hurt == SpanState.RightCut && refused, $"{hurt}, told: {(refused ? "the reason" : told)}"); Check("a torn rope is replaced from the other side, and the deck comes level", whole && even && level < .1 && s.State == SpanState.Intact && s.Planks.Count(x => x) == laid, $"{tilt:0.00} askew when torn, {level:0.00} eight seconds after, {s.Planks.Count(x => x)} of {laid} bays, {pieces} coils of flax, before {Line(had)}; after {Line(Has(p))}; told: {told}");
+              Hold(p, "nothing"); bridges.OnAnchorDismantle(p.Player, At(A(60))); double all = Has(p).Where(k => k.Key.Contains("flax")).Sum(k => k.Value); Check("and taken down, it gives back all of the rope and the deck", Math.Abs(all - 34) < .11 && Has(p).Where(k => k.Key.Contains("plank")).Sum(k => k.Value) == 40, $"22 and 12 blocks of flax and 40 planks went in, {Line(Has(p))}"); }
+            { var near = A(61).AddCopy(0, 0, 2); foreach (var q in new[] { A(61), near, B(61, 10), B(61, 10).AddCopy(0, 0, 2) }) { for (int i = 1; i < 4; i++) Set("game:rock-granite", q.AddCopy(0, -i, 0)); Set("bridgewerks:anchor-east", q); }
+              var p = New(Coil("flax", 34), Stack("game:plank-oak", 40)); var s = String(p, 61, 10); Feed(p, A(61), s, "game:plank"); double flax = Has(p).Where(k => k.Key.Contains("flax")).Sum(k => k.Value); sapi.World.BlockAccessor.SetBlock(0, near); yield return 3; var hurt = s.State; Coils(p, B(61, 10)); Coils(p, A(61)); string why = p.Last; bool still = s.State == hurt;
+              Set("bridgewerks:anchor-east", near); Coils(p, A(61)); var now = s.State; double after = Has(p).Where(k => k.Key.Contains("flax")).Sum(k => k.Value); yield return 6;
+              Check("a rope whose post had gone is tied to a new post", hurt is SpanState.LeftCut or SpanState.RightCut && why == "bridgewerks-mend-post" && still && now == SpanState.Intact && s.State == SpanState.Intact && Math.Abs(after - flax) < .11 && new[] { s.ALeft, s.ARight }.Any(e => near.Equals(e.Cell)), $"{hurt} without the post, told: {why}; with a new one {now}, six seconds after {s.State}; {flax:0.0} blocks of flax in the bag before, {after:0.0} after; last told: {p.Last}"); bridges.OnAnchorDismantle(p.Player, At(A(61))); }
 
             // --- lane 31: what the post promises. A load that comes little by little up to a tenth less than that, it holds. With a quarter more it breaks
             Posts(31, 10); var p31 = New(Coil("reed", 24), Stack("game:plank-oak", 40)); var s31 = String(p31, 31, 10); Feed(p31, A(31), s31, "game:plank"); double says = Rigger.Limit(s31, SpanMeta.Unpack(s31.Note)); var on31 = Load(s31, says * .1);

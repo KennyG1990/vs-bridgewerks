@@ -99,7 +99,7 @@ namespace BridgeWerks
             }
             string rope = sp.Spec.Cable?.Chain == true ? "chain" : meta.Spliced ? "spliced" : "knotted";
             dsc.AppendLine(Lang.Get("bridgewerks:info-pull-" + rope, Kilos(sp.Tension / Rigger.Gravity), Kilos(hung.Breaks / Rigger.Gravity), Math.Round(sp.Strain * 100).ToString("0")));
-            if (sp.State != SpanState.Intact) { dsc.AppendLine(Lang.Get("bridgewerks:info-torn")); return; }
+            if (sp.State != SpanState.Intact) { dsc.AppendLine(Lang.Get(sp.State is SpanState.LeftCut or SpanState.RightCut && sp.Spec.Style != SpanStyle.VBridge ? "bridgewerks:info-torn-one" : "bridgewerks:info-torn")); return; }
             double bears = Math.Floor(Rigger.Limit(sp, meta, Api.World.BlockAccessor.GetWindSpeedAt(sp.LeftPoints[sp.LeftPoints.Count / 2]).Length() * 15) / 10) * 10;
             dsc.AppendLine(bears < 10 ? Lang.Get("bridgewerks:info-bears-nothing") : Lang.Get("bridgewerks:info-bears" + (Rigger.Slung(sp) == (true, true) ? "-towers" : ""), Kilos(bears), Kilos(Math.Floor(Rigger.Moving(bears, Rigger.Slung(sp) == (true, true)) / 10) * 10)));
         }
