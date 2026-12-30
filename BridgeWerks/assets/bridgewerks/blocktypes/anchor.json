@@ -42,9 +42,6 @@
       "rotateY": 90
     }
   },
-  "attributes": {
-    "atlasStrength": 545
-  },
   "blockmaterial": "Wood",
   "drawtype": "json",
   "lightAbsorption": 0,

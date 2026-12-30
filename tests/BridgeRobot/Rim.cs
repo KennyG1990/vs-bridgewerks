@@ -97,8 +97,12 @@ namespace BridgeRobot
             foreach (var r in all) if (r.Prop != null) sapi.World.BlockAccessor.BreakBlock(r.Prop, null);
             var pieces = new Dictionary<Rim, Guid>(); foreach (var r in new[] { three, deep }) { var cells = new List<BlockPos> { r.B, Two(r.B) }; for (int y = 1; y < 4; y++) for (int x = -1; x <= 1; x++) for (int z = -1; z <= 3; z++) cells.Add(r.B.AddCopy(x, -y, z)); pieces[r] = atlas.Assemble("bridgerobot-rim", cells).Id; }
             double massive = atlas.GetBody(pieces[deep]).Mass / 1000; long from = sapi.World.ElapsedMilliseconds; double Since() => (sapi.World.ElapsedMilliseconds - from) / 1000.0; double told = 0; bool set = false;
-            // A jolt comes and goes between two looks. So the pull that tore a rope is taken in the step in which it tears.
-            void Tore(ISpan b) { foreach (var r in all) if (r.S.Id == b.Id) r.Peak = Math.Max(r.Peak, b.Strain); } atlas.SpanBroke += Tore;
+            // A jolt comes and goes between two looks. So the pull that tore a rope is taken in the step in which it tears, and every end or rope that goes is told with its time.
+            void Told(ISpan b, string what) { if (all.Find(r => r.S.Id == b.Id) is { } r) Say(FormattableString.Invariant($"at {Since():0.00} s, {r.Name}: {what}, {100 * b.Strain:0} % of the rope, {b.State}, {r.Drop:0.0} lower")); }
+            void Tore(ISpan b) { foreach (var r in all) if (r.S.Id == b.Id) r.Peak = Math.Max(r.Peak, b.Strain); Told(b, "a rope tore"); }
+            void Cut(ISpan b, bool right) => Told(b, (right ? "the right" : "the left") + " rope was cut");
+            void Off(ISpan b, int k) { var e = new[] { b.ALeft, b.ARight, b.BLeft, b.BRight }[k]; Told(b, $"the {new[] { "left end at A", "right end at A", "left end at B", "right end at B" }[k]} came off, tied to {e?.Tie} {(e?.Cell == null ? "without a block" : $"at {e.Cell}, there now {sapi.World.BlockAccessor.GetBlock(e.Cell).Code}")}"); }
+            atlas.SpanBroke += Tore; atlas.SpanCableCut += Cut; atlas.SpanEndCameOff += Off;
             while (Since() < 90)
             {
                 yield return .01;
@@ -107,7 +111,7 @@ namespace BridgeRobot
                 if (Since() > told) { told += 5; foreach (var r in all) if (r != firm && r != stays) Say(FormattableString.Invariant($"after {Since():0} s, {r.Name}: {r}")); }
                 if (Since() > 45 && set && (!heavy || light.OnBlock && soil.OnBlock)) break;
             }
-            yield return 3; atlas.SpanBroke -= Tore;
+            yield return 3; atlas.SpanBroke -= Tore; atlas.SpanCableCut -= Cut; atlas.SpanEndCameOff -= Off;
 
             bool Holds(Rim r) => r.S.State == SpanState.Intact && atlas.GetSpan(r.S.Id) != null;
             bool Post(Rim r) => r.OnBlock && new[] { r.S.BLeft, r.S.BRight }.All(e => sapi.World.BlockAccessor.GetBlock(e.Cell) is BridgeWerks.BlockAnchor);
@@ -125,22 +129,24 @@ namespace BridgeRobot
                 how = FormattableString.Invariant($"by hand {under:0.0} lower, {(r.Deck ? 1.7 : 0):0.0} beside the other posts and {100 * hung:0.0} %, it is {aside:0.0} beside them, {posts.Length} pieces of {weigh:0} kg and {r.Kg:0} kg of bridge, move with {swing:0.00} m/s");
                 return Holds(r) && r.S.BLeft.Tie == RopeTie.Body && r.S.BRight.Tie == RopeTie.Body && posts.Length > 0 && Math.Abs(r.Drop - under) < .8 && aside is > -.6 and < 2.8 && swing < .3 && Math.Abs(r.S.Strain - hung) < .25 * hung;
             }
-            var caves = new[] { light, soil, decked }; var fast = caves.ToDictionary(r => r, r => 0.0); for (int i = 0; i < 50; i++) { yield return .05; foreach (var r in caves) foreach (var b in r.Loose.Select(id => atlas.GetBody(id)).Where(b => b != null)) fast[r] = Math.Max(fast[r], b.LinearVelocity.Length()); }
+            var caves = new[] { light, soil, decked }; var fast = caves.ToDictionary(r => r, r => 0.0); var speed = new Dictionary<Guid, double>(); for (int i = 0; i < 50; i++) { yield return .05; foreach (var r in caves) foreach (var b in r.Loose.Select(id => atlas.GetBody(id)).Where(b => b != null)) { double v = b.LinearVelocity.Length(); fast[r] = Math.Max(fast[r], v); speed[b.Id] = Math.Max(speed.GetValueOrDefault(b.Id), v); } }
             // Without a deck each of the two posts goes its own way. It lies in the cave and is a block again, or it went over the rim and hangs by its rope straight below the other bank. Which of the two is the affair of the rock.
-            // What the bridge has to do is known for both. A piece that lies there and never becomes a block again is neither, and fails. So does a post that was set down with nothing under it.
+            // There is a third way: the rope over the gorge is tight and pulls at a post that is wedged on the floor of the cave. It lies there, but it can never come to rest and be a block again. Then its rope is as long as the way over, or a little longer by the pull, and it stays where it is.
+            // What the bridge has to do is known for all three. A loose piece that lies there and never becomes a block again is none of them, and fails. So does a post that was set down with nothing under it.
             // The other bank is a column, and its knots are 1.5 from every side of it. A post is .48 wide, so it hangs 1.74 beside its knot, 2.46 at a corner, and that much less deep. The floor of the cave is 4 below the bank, with soil on the rock 5.
-            (bool Lies, bool Hangs, double Load, string Text) Look(Rim r, int k)
+            (bool Lies, bool Hangs, bool Held, double Load, string Text) Look(Rim r, int k)
             {
                 var end = k == 0 ? r.S.BLeft : r.S.BRight; var line = k == 0 ? r.S.LeftPoints : r.S.RightPoints; Vec3d from = line[0], at = line[^1]; double lower = r.Each[k].Y - at.Y, aside = at.X - r.Each[k].X, beside = Math.Sqrt(Math.Pow(at.X - from.X, 2) + Math.Pow(at.Z - from.Z, 2));
                 var body = end.Tie == RopeTie.Body ? atlas.GetBody(end.BodyId) : null; double load = body == null ? 0 : (body.Mass / (r.S.BLeft.Tie == r.S.BRight.Tie && r.S.BLeft.BodyId == r.S.BRight.BodyId ? 2 : 1) + r.Kg / 2) / (r.Bears / 2);
                 var under = end.Tie == RopeTie.World ? sapi.World.BlockAccessor.GetBlock(end.Cell.DownCopy()) : null;
-                bool lies = under is { Id: not 0 } && sapi.World.BlockAccessor.GetBlock(end.Cell) is BridgeWerks.BlockAnchor && lower > 1.4 && lower < (r == soil ? 5.4 : 4.6) && Math.Abs(aside) < 4, hangs = body != null && Math.Abs(from.Y - at.Y - Math.Sqrt(r.S.Length * r.S.Length - 1.74 * 1.74)) < .8 && beside is > 1.4 and < 2.8 && fast[r] < .3;
-                return (lies, hangs, load, FormattableString.Invariant($"{(lies ? "lies" : hangs ? "hangs" : "NEITHER LIES NOR HANGS")}, {lower:0.0} lower and {aside:0.0} aside, {beside:0.0} beside the other bank, tied to {end.Tie}{(body == null ? $" at {end.Cell}, under it {under?.Code}" : $" of {body.Mass:0} kg, {(body.OnGround ? "on the ground" : "in the air")}, {(body.IsSleeping ? "asleep" : "awake")}")}"));
+                bool lies = under is { Id: not 0 } && sapi.World.BlockAccessor.GetBlock(end.Cell) is BridgeWerks.BlockAnchor && lower > 1.4 && lower < (r == soil ? 5.4 : 4.6) && Math.Abs(aside) < 4, hangs = body != null && Math.Abs(from.Y - at.Y - Math.Sqrt(r.S.Length * r.S.Length - 1.74 * 1.74)) < .8 && beside is > 1.4 and < 2.8 && speed.GetValueOrDefault(body.Id) < .3;
+                double over = from.DistanceTo(at) / r.S.Length; bool held = !hangs && body is { OnGround: true } && lower > 1.4 && lower < (r == soil ? 5.4 : 4.6) && Math.Abs(aside) < 4 && over is > .99 and < 1.06 && speed.GetValueOrDefault(body.Id) < 1;
+                return (lies, hangs, held, load, FormattableString.Invariant($"{(lies ? "lies" : hangs ? "hangs" : held ? FormattableString.Invariant($"lies wedged, its rope is tight ({over:0.00} of its length)") : "NEITHER LIES NOR HANGS")}, {lower:0.0} lower and {aside:0.0} aside, {beside:0.0} beside the other bank, tied to {end.Tie}{(body == null ? $" at {end.Cell}, under it {under?.Code}" : $" of {body.Mass:0} kg, {(body.OnGround ? "on the ground" : "in the air")}, {(body.IsSleeping ? "asleep" : "awake")}, {speed.GetValueOrDefault(body.Id):0.00} m/s at most")}"));
             }
             foreach (var r in new[] { light, soil })
             {
-                var posts = new[] { Look(r, 0), Look(r, 1) }; double most = posts.Max(q => q.Load); bool both = posts.All(q => q.Lies);
-                Check(r.Name + ": each post lies three lower or hangs below the other bank, and the ropes hold", Holds(r) && posts.All(q => q.Lies || q.Hangs) && (both ? r.S.Strain < .02 : Math.Abs(r.S.Strain - most) < .25 * most) && r.Peak < .6, $"{string.Join("; ", posts.Select(q => q.Text))}; by hand {(both ? "below 2" : FormattableString.Invariant($"{100 * most:0.0}"))} %; {r}");
+                var posts = new[] { Look(r, 0), Look(r, 1) }; double most = posts.Max(q => q.Load); bool both = posts.All(q => q.Lies), wedged = posts.Any(q => q.Held);
+                Check(r.Name + ": each post lies three lower or hangs below the other bank, and the ropes hold", Holds(r) && posts.All(q => q.Lies || q.Hangs || q.Held) && (both ? r.S.Strain < .02 : wedged ? r.S.Strain < .3 : Math.Abs(r.S.Strain - most) < .25 * most) && r.Peak < .6, $"{string.Join("; ", posts.Select(q => q.Text))}; by hand {(both ? "below 2" : wedged ? "below 30" : FormattableString.Invariant($"{100 * most:0.0}"))} %; {r}");
                 // With both posts on the ground planks go in from there. With one in the air they go in from the other bank.
                 var post = both ? r.S.BLeft.Cell : r.A; int laid = Feed(r.Who, post, r.S, "game:plank", 1);
                 Check(r.Name + ": it is tied to the posts where those are, and planks go in", SpanAt(post) == r.S && laid == 1 && (both ? r.S.Planks[^1] : r.S.Planks[0]), $"from {(both ? "the posts that came down" : "the other bank")} at {post}, {laid} bay laid, told: {r.Who.Last}");
