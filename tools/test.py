@@ -1,6 +1,6 @@
 """Checks BridgeWerks on a throw-away server of its own, without a window and without touching anybody's worlds.
-Usage: test.py [sums|bridges|cuts|rim|pairs|upgrade|release|all]. sums needs no game: the rigger's sums against the span physics of Atlas Core, in seconds. ATLAS_CORE and ROPEWERKS point at the sources to build against, BUILD_AS keeps a second build beside the first.
-bridges: strings, decks, loads, cuts and takes down bridges, starts the server again and looks at what is left. cuts: ten bridges cut on both sides, in still air and in a storm. rim: the ground goes from under a post, with the ZIP of Heavy World in HEAVY_WORLD also over a cave. pairs: two posts in one piece, joined on the ground or at the top. upgrade: a world of the published version, whose ZIPs lie in the folder PUBLISHED or in run/published, opened with this one. release: what is in the ZIP, and does it start with nothing but itself and what it needs."""
+Usage: test.py [sums|bridges|cuts|rim|pairs|upgrade|towers|release|all]. sums needs no game: the rigger's sums against the span physics of Atlas Core, in seconds. ATLAS_CORE and ROPEWERKS point at the sources to build against, BUILD_AS keeps a second build beside the first.
+bridges: strings, decks, loads, cuts and takes down bridges, starts the server again and looks at what is left. cuts: ten bridges cut on both sides, in still air and in a storm. rim: the ground goes from under a post, with the ZIP of Heavy World in HEAVY_WORLD also over a cave. pairs: two posts in one piece, joined on the ground or at the top. upgrade: a world of the published version, whose ZIPs lie in the folder PUBLISHED or in run/published, opened with this one. towers: the same with bridges between towers, with the three ZIPs named in PUBLISHED_TOWERS, a semicolon between them. release: what is in the ZIP, and does it start with nothing but itself and what it needs."""
 import hashlib, json, os, re, shutil, socket, sqlite3, subprocess, sys, tempfile, time, zipfile
 from pathlib import Path
 
@@ -167,6 +167,10 @@ if __name__ == "__main__":
         old = sorted(Path(os.environ.get("PUBLISHED") or REPO / "run/published").glob("*.zip"))
         print("published:", ", ".join(z.name for z in old), flush=True)
         good &= tell("the three published ZIPs are there", len(old) == 3) and bridges(z, (("old", 200), ("upgraded", 200)), old)
+    if "towers" in what:
+        old = [Path(p) for p in os.environ.get("PUBLISHED_TOWERS", "").split(";") if p]
+        print("published:", ", ".join(p.name for p in old), flush=True)
+        good &= tell("the three published ZIPs with towers are there", len(old) == 3 and all(p.is_file() for p in old)) and bridges(z, (("oldtowers", 240), ("newtowers", 240)), old)
     if "rim" in what:
         heavy = [Path(p) for p in [os.environ.get("HEAVY_WORLD")] if p]
         good &= tell("Heavy World is there for the caves", all(p.is_file() for p in heavy), heavy[0].name if heavy else "not asked for") and bridges(z, (("rim", 240),), more=heavy)

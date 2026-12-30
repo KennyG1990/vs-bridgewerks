@@ -13,8 +13,8 @@ using Vintagestory.API.Server;
 namespace BridgeWerks
 {
     /// <summary>Bridge Anchor Post and Cliff/Hull Eyebolt block: right-click with RopeWerks coils to string cables, with deck materials to feed across, or Ctrl+RMB to dismantle empty bridges.
-    /// A tower stands on its posts, and Atlas Core takes a post as thin as it is, .48. What its foot bears is said in the block types, as "atlasStrength": a post has to hold the strongest rope there is, a steel chain of 25 t tied .68 above the ground, 167 kNm.
-    /// That is 380 there, and 15 % of what solid timber of this thickness bears.</summary>
+    /// A tower stands on its posts, and Atlas Core takes a post as thin as it is, .48. What its foot bears is said in the block types, as "atlasStrength": 545 there is 240 kNm,
+    /// what a post bore before Atlas Core asked how thick it is, so that no tower falls that stood. It is more than a steel chain of 25 t tied to its top asks for, 191 kNm, and 22 % of what solid timber of this thickness bears.</summary>
     public sealed class BlockAnchor : Block
     {
         public bool IsEyebolt => Code?.Path?.StartsWith("eyebolt", StringComparison.Ordinal) == true;

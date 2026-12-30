@@ -103,7 +103,7 @@ namespace BridgeRobot
                 {
                     atlas = api.ObjectCache.TryGetValue("atlasphysics.api", out var raw) ? raw as IAtlasPhysicsApi : null; bridges = api.ModLoader.GetModSystem<BridgeSystem>();
                     if (atlas == null || bridges == null) return TextCommandResult.Error("Atlas Core or BridgeWerks is missing");
-                    mode = (string)a[0]; pass = fail = 0; wait = 0; active = (mode == "again" ? Again() : mode == "cuts" ? Cuts() : mode == "steps" ? Steps() : mode == "rim" ? Rims() : mode == "pairs" ? Pairs() : mode == "old" ? Old() : mode == "upgraded" ? Upgraded() : All()).GetEnumerator();
+                    mode = (string)a[0]; pass = fail = 0; wait = 0; active = (mode == "again" ? Again() : mode == "cuts" ? Cuts() : mode == "steps" ? Steps() : mode == "rim" ? Rims() : mode == "pairs" ? Pairs() : mode == "old" ? Old() : mode == "upgraded" ? Upgraded() : mode == "oldtowers" ? OldTowers() : mode == "newtowers" ? NewTowers() : All()).GetEnumerator();
                     tick = api.Event.RegisterGameTickListener(Step, 20);
                     return TextCommandResult.Success("started " + mode);
                 });
@@ -525,8 +525,8 @@ namespace BridgeRobot
             // Newer versions of Atlas Core ask the towers. What they say, if they do.
             string Bear(ISpan b) => typeof(ISpan).GetProperty("TowerUse")?.GetValue(b) is IReadOnlyList<double> { Count: 4 } u ? "towers used " + string.Join(", ", u.Select((x, k) => FormattableString.Invariant($"{100 * x:0} %{((bool)typeof(ISpan).GetMethod("TowerHolds").Invoke(b, new object[] { k }) ? "" : " gone")}"))) : "nobody asks the towers";
             foreach (var (row, b) in new[] { (24, s24), (25, s25), (26, s26), (27, s27) }) sapi.Logger.Notification($"[bridgetest] towers of lane {row}: {Bear(b)}");
-            // The posts are the thinnest part of a tower and its foot. Worked out before: with 800 kg they use 20 % under towers of 4 and 22 % under towers of 12. As plain wood, .48 thick, it was 137 and 161, and the towers fell.
-            Check("the posts bear the towers that stand on them", Stand(s24) && Stand(s25) && s24.TowerUse.Max() is > .15 and < .3 && s25.TowerUse.Max() is > .15 and < .32, $"800 kg over 20 blocks: towers of 4 {Bear(s24)}; towers of 12 {Bear(s25)}, expected 20 and 22 %");
+            // The posts are the thinnest part of a tower and its foot. Worked out before: with 800 kg they use 14 % under towers of 4 and 15 % under towers of 12, as before Atlas Core asked how thick a post is. As plain wood, .48 thick, it was 137 and 161, and the towers fell.
+            Check("the posts bear the towers that stand on them", Stand(s24) && Stand(s25) && s24.TowerUse.Max() is > .08 and < .21 && s25.TowerUse.Max() is > .08 and < .22, $"800 kg over 20 blocks: towers of 4 {Bear(s24)}; towers of 12 {Bear(s25)}, expected 14 and 15 %");
             { var (own, shared) = (SpanMeta.Unpack(s25.Note).Towers, SpanMeta.Unpack(s2.Note).Towers); bool Straight(double[] at, int row) => at is { Length: 12 } && Math.Abs(at[2] - A(row).Z - .5) < .02 && Math.Abs(at[5] - A(row).Z - 2.5) < .02 && Math.Abs(at[1] - at[4]) < .01;
               Check("both main cables hang straight over the edges of the deck", Straight(own, 25) && Straight(shared, 2), $"with a saddle for each {(own?[2] ?? 0) - A(25).Z:0.00} and {(own?[5] ?? 0) - A(25).Z:0.00}, with one for both {(shared?[2] ?? 0) - A(2).Z:0.00} and {(shared?[5] ?? 0) - A(2).Z:0.00}, the posts at 0.50 and 2.50"); }
             foreach (var p in new[] { A(26), Two(A(26)), B(26, 20), Two(B(26, 20)) }) for (int i = 1; i <= 5; i++) Set("air", p.AddCopy(0, i, 0)); double before26 = s26.LeftPoints[s26.LeftPoints.Count / 2].Y; yield return 3;
@@ -632,6 +632,41 @@ namespace BridgeRobot
             Posts(4, 12, one: true); var p4 = New(Coil("flax", 30), Stack("game:plank-oak", 64)); var s4 = String(p4, 4, 12); Feed(p4, A(4), s4, "game:plank"); atlas.CutSpanCable(s4.Id, true, s4.Length * .4);
             yield return 5; var all = new[] { s0, s1, s2, s3, s4 }; Check("the published version builds five bridges", lit && all.All(s => s != null && atlas.GetSpan(s.Id) != null), $"{string.Join(", ", all.Select(s => s == null ? "none" : $"{s.Spec.Style} {s.State} {s.Length:0.0}"))}, the lantern {(lit ? "hangs" : "does not hang")}");
             sapi.WorldManager.SaveGame.StoreData(Kept, Encoding.UTF8.GetBytes(string.Join("\n", new[] { FormattableString.Invariant($"{ox} {oy} {oz}") }.Concat(all.Select(Digest)))));
+        }
+
+        /// <summary>The bridges with towers of a world from the published version, built with it and with an Atlas Core that asks the towers already: how much rope and deck went in, and how much of their strength the towers use.</summary>
+        IEnumerable<double> OldTowers()
+        {
+            foreach (var w in Ground(6)) yield return w; Blow("still"); int id = 960001; var lines = new List<string> { FormattableString.Invariant($"{ox} {oy} {oz}") }; var all = new List<(ISpan S, string Deck, double Rope, double Pieces)>();
+            foreach (var (lane, gap, high, pillar, deck) in OfTowers)
+            {
+                Posts(lane, gap); if (high > 0) foreach (var q in new[] { A(lane), Two(A(lane)), B(lane, gap), Two(B(lane, gap)) }) { for (int i = 1; i < high; i++) Set(pillar, q.AddCopy(0, i, 0)); Set("bridgewerks:saddle-east", q.AddCopy(0, high, 0)); }
+                var p = Person("robot" + id, id++); Fill(p, Coil("flax", 50), Coil("flax", 50), Stack(deck, 64), Stack(deck, 64), Stack(deck, 64)); var had = Has(p); var s = String(p, lane, gap); if (s != null) Feed(p, A(lane), s, deck);
+                var left = Has(p); double In(string what) => had.Where(k => k.Key.Contains(what)).Sum(k => k.Value) - left.Where(k => k.Key.Contains(what)).Sum(k => k.Value); all.Add((s, deck, In("coil"), In(deck)));
+            }
+            yield return 9; bool Up(ISpan s, int high) => s != null && atlas.GetSpan(s.Id) is { State: SpanState.Intact } && s.Planks.All(x => x) && (high == 0 || Enumerable.Range(0, 4).All(s.TowerHolds)); double Most(ISpan s) => s?.TowerUse is { Count: > 0 } u ? u.Max() : 0;
+            Check("the published version builds bridges with towers, and they stand", all.Zip(OfTowers).All(k => Up(k.First.S, k.Second.High)), $"{string.Join("; ", all.Zip(OfTowers).Select(k => FormattableString.Invariant($"{k.Second.Gap} blocks, towers of {k.Second.High} of {k.Second.Pillar}: {k.First.S?.State}, {k.First.S?.Planks.Count(x => x)} of {k.First.S?.Stations} bays of {k.First.Deck}, {100 * Most(k.First.S):0} % of the towers used, {k.First.Rope:0.0} of rope and {k.First.Pieces:0} pieces went in")))}");
+            foreach (var k in all) lines.Add(k.S == null ? "none" : FormattableString.Invariant($"{k.S.Id} {k.S.Length:0.00} {k.Rope:0.00} {k.Pieces:0} {Most(k.S):0.0000}"));
+            sapi.WorldManager.SaveGame.StoreData(Kept, Encoding.UTF8.GetBytes(string.Join("\n", lines)));
+        }
+
+        static readonly (int Lane, int Gap, int High, string Pillar, string Deck)[] OfTowers = { (0, 20, 4, "game:log-placed-oak-ud", "game:plank-oak"), (1, 20, 12, "game:log-placed-oak-ud", "game:plank-oak"), (2, 20, 10, "game:stonebricks-granite", "game:plank-oak"), (3, 30, 12, "game:log-placed-oak-ud", "game:stonebricks-granite"), (4, 10, 0, "nothing", "game:plank-oak") };
+
+        /// <summary>The same world with this version and its Atlas Core. Whoever updates finds every bridge standing, its towers use no more than before, they bear people and a load, and everything comes back.</summary>
+        IEnumerable<double> NewTowers()
+        {
+            var kept = sapi.WorldManager.SaveGame.GetData(Kept) is { } raw ? Encoding.UTF8.GetString(raw).Split('\n') : Array.Empty<string>();
+            foreach (var w in Ground(6)) yield return w; if (kept.Length != OfTowers.Length + 1) { Check("the published version left its bridges with towers", false, $"{kept.Length} lines"); yield break; }
+            var o = kept[0].Split(' ').Select(int.Parse).ToArray(); (ox, oy, oz) = (o[0], o[1], o[2]); Blow("still"); yield return 9; int id = 970001; double Of(string t) => double.Parse(t, System.Globalization.CultureInfo.InvariantCulture);
+            foreach (var (lane, gap, high, pillar, deck) in OfTowers)
+            {
+                string name = $"from 0.1.0-rc.5: {gap} blocks, {(high > 0 ? $"towers of {high} of {pillar}" : "no towers")}, deck of {deck}"; var want = kept[lane + 1].Split(' '); var s = want.Length == 5 ? atlas.GetSpan(Guid.Parse(want[0])) : null; if (s == null) { Check(name, false, $"it is gone"); continue; }
+                bool Up() => s.State == SpanState.Intact && (high == 0 || Rigger.Slung(s) == (true, true)); double Most() => s.TowerUse.Count > 0 ? s.TowerUse.Max() : 0;
+                bool stood = Up() && Math.Abs(s.Length - Of(want[1])) < .25 && s.Planks.All(x => x); double rest = Most(), before = Of(want[4]), kg = gap == 30 ? 300 : 800; var on = Load(s, kg); yield return 5; bool bore = Up(); double laden = Most(); Unload(on); yield return .5;
+                var p = Person("robot" + id, id++); Fill(p); p.Body.Pos.SetPos(A(lane).X - 2, oy, A(lane).Z); bridges.OnAnchorDismantle(p.Player, At(A(lane))); var got = Has(p); double back = got.Where(k => k.Key.Contains("coil")).Sum(k => k.Value), pieces = got.GetValueOrDefault(deck);
+                Check(name, stood && rest < before + .06 && bore && laden < 1 && atlas.GetSpan(s.Id) == null && Math.Abs(back - Of(want[2])) < .6 && Math.Abs(pieces - Of(want[3])) < .01,
+                    $"{(stood ? "stands as it was" : "NOT as it was, " + s.State)}, {100 * rest:0} % of the towers used, before {100 * before:0}; with {kg:0} kg it {(bore ? "holds" : "GAVE WAY")}, {100 * laden:0} %; {want[2]} of rope and {want[3]} pieces went in, back: {Line(got)}");
+            }
         }
 
         /// <summary>The same world with this version: the bridges are what they were, and taken down they give back what went into them.</summary>

@@ -43,7 +43,7 @@
     }
   },
   "attributes": {
-    "atlasStrength": 380
+    "atlasStrength": 545
   },
   "blockmaterial": "Wood",
   "drawtype": "json",

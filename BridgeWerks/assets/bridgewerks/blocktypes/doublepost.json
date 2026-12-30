@@ -33,10 +33,10 @@
   ],
   "attributesByType": {
     "*-sill-ns": {
-      "atlasStrength": 380
+      "atlasStrength": 545
     },
     "*": {
-      "atlasStrength": 380,
+      "atlasStrength": 545,
       "handbook": {
         "exclude": true
       }
