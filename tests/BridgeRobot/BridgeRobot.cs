@@ -35,7 +35,7 @@ namespace BridgeRobot
     /// Bridges on a bare server, with a stand-in for the player. Every check has a lane of its own, and all of them run at the same time,
     /// so one start of the server and one wait for the bridges to settle is enough. "all" builds and checks, "again" looks at what a restart left.
     /// </summary>
-    public sealed class BridgeRobotMod : ModSystem
+    public sealed partial class BridgeRobotMod : ModSystem
     {
         ICoreServerAPI sapi; IAtlasPhysicsApi atlas; BridgeSystem bridges;
         IEnumerator<double> active; double wait; long tick; int pass, fail; string mode = "";
@@ -103,7 +103,7 @@ namespace BridgeRobot
                 {
                     atlas = api.ObjectCache.TryGetValue("atlasphysics.api", out var raw) ? raw as IAtlasPhysicsApi : null; bridges = api.ModLoader.GetModSystem<BridgeSystem>();
                     if (atlas == null || bridges == null) return TextCommandResult.Error("Atlas Core or BridgeWerks is missing");
-                    mode = (string)a[0]; pass = fail = 0; wait = 0; active = (mode == "again" ? Again() : mode == "cuts" ? Cuts() : mode == "steps" ? Steps() : mode == "old" ? Old() : mode == "upgraded" ? Upgraded() : All()).GetEnumerator();
+                    mode = (string)a[0]; pass = fail = 0; wait = 0; active = (mode == "again" ? Again() : mode == "cuts" ? Cuts() : mode == "steps" ? Steps() : mode == "rim" ? Rims() : mode == "old" ? Old() : mode == "upgraded" ? Upgraded() : All()).GetEnumerator();
                     tick = api.Event.RegisterGameTickListener(Step, 20);
                     return TextCommandResult.Success("started " + mode);
                 });

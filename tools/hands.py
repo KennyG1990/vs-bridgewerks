@@ -1,5 +1,5 @@
 """Plays BridgeWerks in the real game window (the editor without a screen), with keys and mouse, as a survival player. Needs the vs-live repository beside this one.
-Usage: hands.py ten,thirty,... [build]. The parts run one after the other in one world: make, ten, thirty, lead, snap, cut, chain, towers, light (a person on three bays), across (needs the grapnel of RopeWerks), reload (loads the world again), after (the bridge of ten), hangs (the cut one), down.
+Usage: hands.py ten,thirty,... [build]. The parts run one after the other in one world: make, ten, thirty, lead, snap, cut, mend (a new rope for a cut one), chain, towers, gives (a tower of hay gives way), light (a person on three bays), across (needs the grapnel of RopeWerks), reload (loads the world again), after (the bridge of ten), hangs (the cut one), down.
 VSLIVE_ROOT points at the editor, ATLAS_CORE and ROPEWERKS at the sources to build against, CLIENT_PORT and SIZE=1280x720 are optional. Pictures end up in run/hands, and the logs of a run that failed. An empty file called stop there ends the run in an orderly way."""
 import importlib.util, json, os, re, shutil, subprocess, sys, time, uuid, zipfile
 from pathlib import Path

@@ -183,7 +183,7 @@ def build_all():
     )
 
     rw_src_root = ROPEWERKS
-    ropes_dll = compile_mod("RopeWerks", rw_src_root / "src", GAME + [atlas_dll], rw_src_root)
+    ropes_dll = compile_mod("RopeWerks", rw_src_root / "src", GAME + [G / "Mods/VSEssentials.dll", atlas_dll], rw_src_root)
     bridge_dll = compile_mod("BridgeWerks", MOD / "src", GAME + [atlas_dll, ropes_dll], MOD)
 
     ver_str = json.loads((MOD / "modinfo.json").read_text("utf-8"))["version"]
