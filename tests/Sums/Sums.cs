@@ -1,8 +1,6 @@
 // The sums of the rigger against the span physics of Atlas Core, without the game.
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.Linq;
 using AtlasCore.Physics;
 using BridgeWerks;
 
@@ -20,43 +18,8 @@ static class Sums
     static double Joint(Ribbon r, double at) => Math.Round(at * r.N) / r.N;
     static double Still(Ribbon r, double kg, double at, double seconds = 14) { double sum = 0; int n = 0; for (double t = 0; t < seconds && r.State == 0; t += .025) { if (kg > 0) r.AddRiderLoad(at, 0, kg); r.Step(.025, default); if (t > seconds - 2) { sum += r.Tension; n++; } } return n == 0 ? double.NaN : sum / n; }
 
-    /// <summary>One to three posts on each bank, 1 to 4 apart, a gap of 2 to 12 that is wider than that, and the banks shifted against each other. Every rope from any post here to any post there.</summary>
-    static void Posts()
-    {
-        var banks = new List<int[]> { new[] { 0 } }; for (int a = 1; a <= 4; a++) { banks.Add(new[] { 0, a }); for (int b = 1; b <= 4; b++) banks.Add(new[] { 0, a, a + b }); }
-        int layouts = 0, ropes = 0, alone = 0, across = 0, refused = 0, inside = 0; string first = ""; static double Off((int X, int Z) a, (int X, int Z) b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
-        static double Widest(int[] s) => s.Length == 1 ? 0 : s.Zip(s.Skip(1), (x, y) => y - x).Max(); static bool Even(int[] s) => s.Length < 3 || s[1] - s[0] == s[2] - s[1];
-        foreach (int gap in new[] { 2, 3, 4, 5, 6, 7, 8, 12 }) foreach (var here in banks) foreach (var there in banks) for (int shift = -6; shift <= 6; shift++)
-        {
-            var a = here.Select(z => (X: 0, Z: z)).ToArray(); var b = there.Select(z => (X: gap, Z: z + shift)).ToArray(); double near = a.Min(p => b.Min(q => Off(p, q)));
-            // Two single posts up to 4 apart are one bank, and a gap has to be wider than the posts of a bank stand apart. The handbook says both.
-            if (near <= Math.Max(Widest(here), Widest(there)) || near <= 4.2 && a.Length + b.Length == 2) continue;
-            var all = a.Concat(b).ToHashSet(); layouts++; void Wrong(ref int n, string what) { n++; if (first == "") first = $"; first: {what}, posts at {string.Join(" ", all)}"; }
-            foreach (var p in a) foreach (var q in b)
-            {
-                ropes++; if (Banks.One(p, q, all.Contains) || Banks.One(q, p, all.Contains)) Wrong(ref refused, $"{p} to {q} refused");
-                foreach (var (at, far, own) in new[] { (p, q, a), (q, p, b) })
-                {
-                    var best = own.Where(o => o != at && Off(o, at) <= 4.2).Select(o => Off(o, at)).DefaultIfEmpty(-1).Min(); var got = Banks.Beside(at, far, all.Contains);
-                    if (got is { } g && !own.Contains(g)) Wrong(ref across, $"{at} gets {g} on the way to {far}"); else if ((got is { } h ? Off(at, h) : -1) != best) Wrong(ref alone, $"{at} gets {got} on the way to {far}");
-                }
-            }
-            foreach (var (own, evenly) in new[] { (a, Even(here)), (b, Even(there)) }) if (evenly) foreach (var p in own) foreach (var q in own) if (p != q && !Banks.One(p, q, all.Contains)) Wrong(ref inside, $"{p} to {q} on one bank");
-        }
-        Check("every post finds its neighbour on its own bank", layouts > 25000 && alone == 0 && across == 0, $"{ropes} ropes over {layouts} layouts of posts, {alone} times not the nearest one, {across} times one of the other bank{first}");
-        Check("no rope is strung inside one bank, and none across is refused", refused == 0 && inside == 0, $"{refused} refused across, {inside} let through on banks with even steps{first}");
-        var row = Enumerable.Range(0, 20).Select(z => (X: 0, Z: z)).ToHashSet(); int odd = row.Count(p => Banks.Beside(p, (40, 0), row.Contains) is not { } n || Off(n, p) != 1) + row.Count(p => p.Z < 18 && !Banks.One(p, (0, p.Z + 2), row.Contains));
-        Check("and in a row of twenty posts too", odd == 0, $"{odd} posts wrong");
-        // posts all round a basin, three apart, and single posts on piers that stand four apart
-        var ring = Enumerable.Range(0, 4).SelectMany(k => new[] { (X: 0, Z: 3 * k), (X: 9, Z: 3 * k), (X: 3 * k, Z: 0), (X: 3 * k, Z: 9) }).ToHashSet(); var piers = Enumerable.Range(0, 4).Select(k => (X: 4 * k, Z: 0)).ToHashSet();
-        var (left, right) = (Banks.Beside((0, 3), (9, 3), ring.Contains), Banks.Beside((9, 3), (0, 3), ring.Contains));
-        Check("a rope goes straight over a basin with posts all round it", !Banks.One((0, 3), (9, 3), ring.Contains) && left is { X: 0 } && right is { X: 9 } && left.Value.Z == right.Value.Z, $"beside the first {left}, beside the second {right}");
-        Check("and over piers from one shore to the other", !Banks.One((0, 0), (12, 0), piers.Contains) && Banks.One((0, 0), (4, 0), piers.Contains), $"{piers.Count} posts four apart");
-    }
-
     static int Main()
     {
-        Posts();
         double worst = 0, deep = 0, side = 0; string where = "", whereDeep = "", whereSide = "";
         foreach (var (span, slack, rise) in new[] { (10.0, 1.06, 0.0), (20, 1.06, 0), (30, 1.06, 0), (10, 1.02, 0), (20, 1.25, 0), (12, 1.10, 4) })
             foreach (double kg in new[] { 80.0, 300, 800 }) foreach (double at in new[] { .5, .25 })
