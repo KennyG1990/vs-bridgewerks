@@ -118,7 +118,7 @@ def bridges(robot_zip, modes=(("all", 480), ("again", 180)), before=None):
 def sums():
     """The physics of a span and the sums of the mod, compiled together from their sources."""
     d = b.OBJ / "Sums"; d.mkdir(parents=True, exist_ok=True)
-    src = [REPO / "tests/Sums/Sums.cs", b.MOD / "src/Rigger.cs", *(b.ATLAS_WT / f"src/Physics/{n}.cs" for n in ("Ribbon", "RopeLine", "V3", "Air"))]
+    src = [REPO / "tests/Sums/Sums.cs", b.MOD / "src/Rigger.cs", b.MOD / "src/Banks.cs", *(b.ATLAS_WT / f"src/Physics/{n}.cs" for n in ("Ribbon", "RopeLine", "V3", "Air"))]
     (d / "Sums.csproj").write_text(f"""<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><EnableDefaultCompileItems>false</EnableDefaultCompileItems><AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath></PropertyGroup>
 <ItemGroup>{"".join(f'<Compile Include="{f}" />' for f in src)}<Reference Include="{GAME / 'VintagestoryAPI.dll'}" /></ItemGroup></Project>""", "utf-8")
     r = subprocess.run(["dotnet", "build", str(d), "-c", "Release", "-o", str(b.OUT / "Sums"), "--nologo", "-v", "q", "-p:UseSharedCompilation=false", "-nodeReuse:false"], capture_output=True, text=True)
