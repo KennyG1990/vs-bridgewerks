@@ -1,0 +1,325 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using AtlasCore.Api;
+using AtlasCore.Runtime;
+using BridgeWerks;
+using RopeWerks;
+using Vintagestory.API.Common;
+using Vintagestory.API.Common.Entities;
+using Vintagestory.API.Config;
+using Vintagestory.API.Datastructures;
+using Vintagestory.API.MathTools;
+using Vintagestory.API.Server;
+using Vintagestory.API.Util;
+using Vintagestory.GameContent;
+
+namespace BridgeRobot
+{
+    public class Pretend : DispatchProxy
+    {
+        readonly Dictionary<string, System.Func<object[], object>> says = new();
+        protected override object Invoke(MethodInfo m, object[] a) =>
+            says.TryGetValue(m.Name, out var f) ? f(a) : (m.ReturnType == typeof(void) || !m.ReturnType.IsValueType ? null : Activator.CreateInstance(m.ReturnType));
+        public static T Of<T>(params (string Name, System.Func<object[], object> Says)[] all) where T : class
+        {
+            var p = Create<T, Pretend>();
+            foreach (var (n, f) in all) ((Pretend)(object)p).says[n] = f;
+            return p;
+        }
+    }
+
+    /// <summary>
+    /// Bridges on a bare server, with a stand-in for the player. Every check has a lane of its own, and all of them run at the same time,
+    /// so one start of the server and one wait for the bridges to settle is enough. "all" builds and checks, "again" looks at what a restart left.
+    /// </summary>
+    public sealed class BridgeRobotMod : ModSystem
+    {
+        ICoreServerAPI sapi; IAtlasPhysicsApi atlas; BridgeSystem bridges;
+        IEnumerator<double> active; double wait; long tick; int pass, fail; string mode = "";
+        readonly List<EntityAgent> walkers = new(); double walkOwed; readonly Dictionary<EntityAgent, (ISpan Span, double U)> loads = new();
+        int ox, oy, oz;                        // the first post of lane 0
+        const int Lane = 9, Deep = 24;         // blocks between lanes, and free air below the posts
+        const string Kept = "bridgerobot";
+
+        sealed class Guest : Vintagestory.Server.ServerPlayer, IServerPlayer, IPlayer
+        {
+            readonly Somebody who; readonly IPlayerInventoryManager bag; readonly IWorldPlayerData world; readonly IPlayerRole role;
+            public Guest(Somebody who, IPlayerInventoryManager bag, IWorldPlayerData world, IPlayerRole role) : base(null, null) => (this.who, this.bag, this.world, this.role) = (who, bag, world, role);
+            protected override void Init() { }
+            public override string PlayerUID => who.Name;
+            public override IPlayerRole Role { get => role; set { } }
+            public override bool HasPrivilege(string p) => p == Privilege.useblock || p == Privilege.buildblocks;
+            string IPlayer.PlayerName => who.Name;
+            EntityPlayer IPlayer.Entity => who.Body;
+            IPlayerInventoryManager IPlayer.InventoryManager => bag;
+            IWorldPlayerData IPlayer.WorldData => world;
+            PlayerGroupMembership[] IPlayer.Groups => Array.Empty<PlayerGroupMembership>();
+            string IServerPlayer.LanguageCode => "en";
+            void IServerPlayer.SendMessage(int group, string message, EnumChatType type, string data) => who.Told.Add(message);
+            void IServerPlayer.SendIngameError(string code, string message, params object[] with) => who.Told.Add(code);
+        }
+
+        sealed class Somebody
+        {
+            public string Name; public IServerPlayer Player; public EntityPlayer Body; public InventoryGeneric Bar; public readonly List<string> Told = new();
+            public ItemSlot Hand => Bar[0];
+            public string Last => Told.Count == 0 ? "" : Told[^1];
+        }
+
+        Somebody Person(string name, long id)
+        {
+            var p = new Somebody { Name = name, Body = new EntityPlayer { EntityId = id, World = sapi.World }, Bar = new InventoryGeneric(60, "hotbar-" + name, sapi) };
+            var bag = Pretend.Of<IPlayerInventoryManager>(
+                ("get_ActiveHotbarSlot", _ => p.Bar[0]), ("get_OffhandHotbarSlot", _ => p.Bar[1]),
+                ("GetOwnInventory", a => (string)a[0] == GlobalConstants.hotBarInvClassName ? p.Bar : null),
+                ("TryGiveItemstack", a =>
+                {
+                    var s = p.Bar.FirstOrDefault(x => x.Empty); if (s == null) return false;
+                    s.Itemstack = ((ItemStack)a[0]).Clone(); return true;
+                }));
+            var world = Pretend.Of<IWorldPlayerData>(("get_CurrentGameMode", _ => EnumGameMode.Survival), ("get_PickingRange", _ => 4.5f));
+            p.Player = new Guest(p, bag, world, Pretend.Of<IPlayerRole>(("get_PrivilegeLevel", _ => 0)));
+            return p;
+        }
+
+        public override bool ShouldLoad(EnumAppSide side) => side == EnumAppSide.Server;
+
+        public override void StartServerSide(ICoreServerAPI api)
+        {
+            if (Environment.GetEnvironmentVariable("BRIDGE_TEST_MODE") != "1") return;
+            sapi = api;
+            api.ChatCommands.Create("bridgetest").WithDescription("BridgeWerks checks on a throw-away server").RequiresPrivilege(Privilege.controlserver)
+                .WithArgs(api.ChatCommands.Parsers.Word("mode")).HandleWith(a =>
+                {
+                    atlas = api.ObjectCache.TryGetValue("atlasphysics.api", out var raw) ? raw as IAtlasPhysicsApi : null; bridges = api.ModLoader.GetModSystem<BridgeSystem>();
+                    if (atlas == null || bridges == null) return TextCommandResult.Error("Atlas Core or BridgeWerks is missing");
+                    mode = (string)a[0]; pass = fail = 0; wait = 0; active = (mode == "again" ? Again() : All()).GetEnumerator();
+                    tick = api.Event.RegisterGameTickListener(Step, 20);
+                    return TextCommandResult.Success("started " + mode);
+                });
+        }
+
+        void Say(string s) => sapi.Logger.Notification("[bridgetest] {0}", s);
+        void Check(string name, bool ok, FormattableString how) { if (ok) pass++; else fail++; Say($"{(ok ? "PASS" : "FAIL")} {name}: {FormattableString.Invariant(how)}"); }
+
+        void Step(float dt)
+        {
+            if (active == null) return;
+            // whoever stands on a bridge says so again in every tick, as the walking does it in the game
+            foreach (var (e, on) in loads)
+                if (atlas.GetSpan(on.Span.Id) is { State: SpanState.Intact } s && s.SampleSurface(on.U, 0, out var at, out _, out _))
+                    AtlasGridRegistry.ForSide(EnumAppSide.Server).SpanCarriers[e.EntityId] = new SpanCarrierState { SpanId = s.Id, U = on.U, V = 0, LastSurfacePos = at, LastContactMs = sapi.World.ElapsedMilliseconds };
+            // nobody is online, so nobody but us moves the animals
+            walkers.RemoveAll(e => !e.Alive || e.State == EnumEntityState.Despawned); walkOwed = Math.Min(walkOwed + dt, .3);
+            for (; walkOwed > 0; walkOwed -= 1 / 30.0) foreach (var e in walkers) foreach (var b in e.SidedProperties.Behaviors) if (b is IPhysicsTickable t) { t.OnPhysicsTick(1f / 30); t.AfterPhysicsTick(1f / 30); }
+            if ((wait -= Math.Min(.05, dt)) > 0) return;
+            try { if (active.MoveNext()) { wait = Math.Max(0, wait + active.Current); return; } }
+            catch (Exception e) { Check("nothing is thrown", false, $"{e}"); }
+            active = null; sapi.Event.UnregisterGameTickListener(tick);
+            Say($"DONE {mode} pass={pass} fail={fail}");
+        }
+
+        // ------------------------------------------------------------ two banks and a gap
+
+        int Id(string code) => sapi.World.GetBlock(new AssetLocation(code))?.Id ?? throw new Exception("no block " + code);
+        BlockPos A(int lane) => new(ox, oy, oz + lane * Lane, 0);
+        BlockPos B(int lane, int gap, int up = 0) => new(ox + gap, oy + up, oz + lane * Lane, 0);
+        void Set(string code, BlockPos at) => sapi.World.BlockAccessor.SetBlock(Id(code), at);
+
+        IEnumerable<double> Ground(int lanes)
+        {
+            var sp = sapi.World.DefaultSpawnPosition.AsBlockPos; var ba = sapi.World.BlockAccessor; (ox, oz) = (sp.X + 8, sp.Z + 8);
+            int cx0 = (ox - 60) >> 5, cx1 = (ox + 100) >> 5, cz0 = (oz - 8) >> 5, cz1 = (oz + lanes * Lane + 8) >> 5; bool there = false;
+            sapi.WorldManager.LoadChunkColumnPriority(cx0, cz0, cx1, cz1, new ChunkLoadOptions { KeepLoaded = true, OnLoaded = () => there = true });
+            for (int i = 0; i < 300 && !there; i++) yield return .1;
+            oy = ba.GetTerrainMapheightAt(new BlockPos(ox, 0, oz, 0)) + Deep;
+        }
+
+        /// <summary>A post on each bank. The bank is a pillar, so that nothing but the post holds the bridge.</summary>
+        void Posts(int lane, int gap, string kind = "bridgewerks:anchor-east", int up = 0)
+        {
+            foreach (var p in new[] { A(lane), B(lane, gap, up) }) { for (int i = 1; i < 4; i++) for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) Set("game:rock-granite", p.AddCopy(x, -i, z)); Set(kind, p); }
+        }
+
+        ItemStack Coil(string kind, double blocks, int strands = 1, bool spliced = false) => ((ItemCoil)sapi.World.GetItem(new AssetLocation("ropewerks:coil-" + kind))).Roll(blocks, strands, spliced);
+        ItemStack Stack(string code, int n) => sapi.World.GetItem(new AssetLocation(code)) is { } i ? new ItemStack(i, n) : new ItemStack(sapi.World.GetBlock(new AssetLocation(code)) ?? throw new Exception("nothing called " + code), n);
+        void Fill(Somebody p, params ItemStack[] what) { for (int i = 0; i < p.Bar.Count; i++) p.Bar[i].Itemstack = i < what.Length ? what[i] : null; }
+        void Hold(Somebody p, string start) { var s = p.Bar.FirstOrDefault(x => x.Itemstack?.Collectible.Code.ToString().StartsWith(start) == true); if (s == null) { p.Bar[0].TryFlipWith(p.Bar.First(x => x.Empty)); return; } if (s != p.Bar[0]) (p.Bar[0].Itemstack, s.Itemstack) = (s.Itemstack, p.Bar[0].Itemstack); }
+        static BlockSelection At(BlockPos p) => new() { Position = p, Face = BlockFacing.UP, HitPosition = new Vec3d(.5, .8, .5) };
+        void Coils(Somebody p, BlockPos at, bool ctrl = false) { Hold(p, "ropewerks:coil"); p.Body.Pos.SetPos(at.X + .5, at.Y, at.Z + 1.5); bridges.OnAnchorCoil(p.Player, p.Hand, At(at), ctrl); }
+        ISpan SpanAt(BlockPos p) => BridgeSystem.FindSpansAt(atlas, p).FirstOrDefault();
+        ISpan String(Somebody p, int lane, int gap, bool ctrl = false, int up = 0) { Coils(p, A(lane)); Coils(p, B(lane, gap, up), ctrl); return SpanAt(A(lane)); }
+
+        /// <summary>What a person has with them, one line for each kind: rope by its length, everything else by the piece.</summary>
+        static SortedDictionary<string, double> Has(Somebody p)
+        {
+            var all = new SortedDictionary<string, double>();
+            foreach (var s in p.Bar) if (s.Itemstack is { } i) { string k = i.Collectible.Code + (i.Collectible is ItemCoil ? $" x{ItemCoil.StrandsOf(i)}{(ItemCoil.IsSpliced(i) ? " spliced" : "")}" : ""); all[k] = all.GetValueOrDefault(k) + (i.Collectible is ItemCoil ? ItemCoil.LengthOf(i) : i.StackSize); }
+            return all;
+        }
+        static string Line(SortedDictionary<string, double> h) => h.Count == 0 ? "nothing" : string.Join(", ", h.Select(k => FormattableString.Invariant($"{k.Value:0.#} {k.Key}")));
+        static bool Same(SortedDictionary<string, double> a, SortedDictionary<string, double> b, double rope = .35) => a.Keys.Union(b.Keys).All(k => Math.Abs(a.GetValueOrDefault(k) - b.GetValueOrDefault(k)) <= (k.Contains("coil") ? rope : .01));
+
+        /// <summary>The hand of the client: a click on one bay of the deck.</summary>
+        void Bay(Somebody p, ISpan s, int bay, BridgeAct what)
+        {
+            s.SampleSurface((bay + .5) / s.Stations, 0, out var at, out _, out _); p.Body.Pos.SetPos(at.X, at.Y, at.Z);
+            typeof(BridgeSystem).GetMethod("OnClientAct", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(bridges, new object[] { p.Player, new BridgeActPacket { SpanId = s.Id.ToString("N"), What = what, SlatIndex = bay } });
+        }
+        int Feed(Somebody p, BlockPos post, ISpan s, string with, int most = 999) { int n = 0; for (; n < most && s.Planks.Contains(false); n++) { Hold(p, with); int had = s.Planks.Count(x => x); bridges.OnAnchorFeedDeck(p.Player, p.Hand, At(post)); if (s.Planks.Count(x => x) == had) break; } return n; }
+
+        EntityAgent Creature(string code, Vec3d at, double kg = 0)
+        {
+            var type = sapi.World.GetEntityType(new AssetLocation(code)) ?? throw new Exception("no creature " + code); var e = (EntityAgent)sapi.World.ClassRegistry.CreateEntity(type);
+            e.Pos.SetPos(at); e.PositionBeforeFalling.Set(at); e.AlwaysActive = true; if (kg > 0) e.Properties.Weight = (float)kg; sapi.World.SpawnEntity(e); e.State = EnumEntityState.Active; return e;
+        }
+        /// <summary>So many kilograms on one spot of a bridge. The animal itself stays on the bank.</summary>
+        EntityAgent Load(ISpan s, double kg, double u = .5) { var e = Creature("game:chicken-hen", s.LeftPoints[0].AddCopy(-1, .3, 0), kg); loads[e] = (s, u); return e; }
+        void Unload(EntityAgent e) { loads.Remove(e); e.Die(EnumDespawnReason.Removed); }
+
+        /// <summary>What a rigger works out: the pull in one cable from the weights, the span and the sag as it hangs there.</summary>
+        static (double Pull, double Sag) Textbook(ISpan s, double pointKg)
+        {
+            var l = s.LeftPoints; var r = s.RightPoints; int n = l.Count - 1; double Mid(IReadOnlyList<Vec3d> p) => n % 2 == 0 ? p[n / 2].Y : (p[n / 2].Y + p[n / 2 + 1].Y) / 2;
+            double sag = ((l[0].Y + l[n].Y) / 2 - Mid(l) + (r[0].Y + r[n].Y) / 2 - Mid(r)) / 2, span = Math.Sqrt(Math.Pow(l[n].X - l[0].X, 2) + Math.Pow(l[n].Z - l[0].Z, 2));
+            double laid = s.Planks.Count(x => x) * s.Length / s.Stations * s.Spec.SlatKgPerBlock + 2 * s.Length * s.Spec.Cable.KgPerBlock;
+            double across = (laid * span / 8 + pointKg * span / 4) / sag, up = (laid + pointKg) / 2;
+            return (Math.Sqrt(across * across + up * up) / 2 * 9.81, sag);
+        }
+
+        // ------------------------------------------------------------ the checks
+
+        IEnumerable<double> All()
+        {
+            foreach (var w in Ground(29)) yield return w;
+            Recipes();
+            int id = 900001; Somebody New(params ItemStack[] what) { var p = Person("robot" + id, id++); Fill(p, what); return p; }
+
+            // --- lane 0: ten blocks, reed, planks by the feed and by hand, and everything back again
+            Posts(0, 10); var p0 = New(Coil("reed", 10), Coil("reed", 10), Coil("reed", 10), Stack("game:plank-oak", 40), Stack("game:axe-felling-copper", 1)); var had0 = Has(p0);
+            var s0 = String(p0, 0, 10); var rest0 = Has(p0);
+            Check("three coils of reed rope make a bridge of ten blocks", s0 is { State: SpanState.Intact } && s0.Spec.Style == SpanStyle.Deck, $"{(s0 == null ? "no bridge, told: " + p0.Last : $"{s0.Length:0.0} blocks of cable a side, {s0.Stations} bays, left in the bag: {Line(rest0)}")}");
+            if (s0 == null) yield break;
+            Check("the rope it takes is the rope that hangs there", Math.Abs(30 - 2 * s0.Length - rest0.GetValueOrDefault("ropewerks:coil-reed x1")) < .3, $"30 blocks before, {2 * s0.Length:0.0} in the bridge, {rest0.GetValueOrDefault("ropewerks:coil-reed x1"):0.0} left");
+            Feed(p0, A(0), s0, "game:plank", 3); Feed(p0, B(0, 10), s0, "game:plank", 3); bool ends = s0.Planks.Take(3).All(x => x) && s0.Planks.Reverse().Take(3).All(x => x) && s0.Planks.Count(x => x) == 6;
+            Hold(p0, "game:plank"); for (int i = 0; i < s0.Stations; i++) Bay(p0, s0, i, BridgeAct.PlaceSlat);
+            Check("planks go in from both posts and by hand", ends && s0.Planks.All(x => x), $"3 from each side {(ends ? "ok" : "wrong")}, {s0.Planks.Count(x => x)} of {s0.Stations} bays laid");
+            Hold(p0, "game:axe"); Bay(p0, s0, 4, BridgeAct.PrySlat); Check("an axe takes a plank out and leaves a hole", !s0.Planks[4] && !s0.SampleSurface(4.5 / s0.Stations, 0, out _, out _, out _), $"bay 5 {(s0.Planks[4] ? "still there" : "open")}, told: {p0.Last}");
+
+            // --- lane 1: a deck of different things comes back as those things
+            Posts(1, 10); var p1 = New(Coil("flax", 30), Stack("game:firewood", 64), Stack("game:metalplate-iron", 2), Stack("game:plank-oak", 16)); var had1 = Has(p1);
+            var s1 = String(p1, 1, 10); Feed(p1, A(1), s1, "game:firewood", 5); Feed(p1, A(1), s1, "game:plank", 4); Feed(p1, A(1), s1, "game:metalplate");
+            double mixedKg = s1.Spec.SlatKgPerBlock;
+
+            // --- lane 2: a suspension bridge gives all of its chain back
+            Posts(2, 20); foreach (var p in new[] { A(2), B(2, 20) }) { for (int i = 1; i < 5; i++) Set("game:log-placed-oak-ud", p.AddCopy(0, i, 0)); Set("bridgewerks:saddle-east", p.AddCopy(0, 5, 0)); }
+            var p2 = New(Coil("flax", 50)); var had2 = Has(p2); var s2 = String(p2, 2, 20);
+            Check("saddles above both posts make it a suspension bridge", s2?.Spec.Style == SpanStyle.Suspension, $"{s2?.Spec.Style}, told: {p2.Last}");
+
+            // --- lane 3: spliced ends stay spliced
+            Posts(3, 10); var p3 = New(Coil("flax", 30, 1, true)); var had3 = Has(p3); var s3 = String(p3, 3, 10);
+
+            // --- lane 4: one cable now, the other one later
+            Posts(4, 30); var p4 = New(Coil("flax", 10), Coil("flax", 10), Coil("flax", 10), Coil("flax", 10)); String(p4, 4, 30); bool one = SpanAt(A(4)) == null && atlas.Ropes.Any(r => r.A.Cell != null && r.A.Cell.Equals(A(4))); string told4 = p4.Last;
+            foreach (var k in Enumerable.Range(0, 3)) p4.Bar.First(x => x.Empty).Itemstack = Coil("flax", 10); var s4 = String(p4, 4, 30);
+            Check("thirty blocks: the first cable, and with more rope the second", one && s4 is { State: SpanState.Intact } && Math.Abs(70 - 2 * s4.Length - Has(p4).Values.Sum()) < .5, $"first: {told4} Then {(s4 == null ? "no bridge, " + p4.Last : $"{s4.Length:0.0} blocks a side")}, {Line(Has(p4))} left of 70");
+
+            // --- lanes 5 to 13: the pull follows from span, sag and load
+            var sums = new List<(ISpan S, double Kg, int Gap)>(); int lane = 5;
+            foreach (int gap in new[] { 10, 20, 30 }) foreach (double kg in new[] { 80.0, 300, 800 })
+                { Posts(lane, gap); var p = New(Coil("flax", 80), Stack("game:plank-oak", 64), Stack("game:plank-oak", 64)); var s = String(p, lane, gap); Feed(p, A(lane), s, "game:plank"); Load(s, kg); sums.Add((s, kg, gap)); lane++; }
+
+            // --- lane 14: overloaded; 15: cut on one side, then the other; 16: a post that goes; 17: an animal crosses; 18: three strands of rope; 19: uphill; 20: v-bridge; 21: twice as deep
+            Posts(14, 10); var p14 = New(Coil("reed", 30), Stack("game:plank-oak", 40)); var s14 = String(p14, 14, 10); Feed(p14, A(14), s14, "game:plank"); int turns = 0; while (turns < 40 && p14.Last != "bridgewerks-taut-limit") { bridges.OnAnchorTune(p14.Player, At(A(14)), false); turns++; }
+            Posts(15, 12); var p15 = New(Coil("flax", 30), Stack("game:plank-oak", 40)); var had15 = Has(p15); var s15 = String(p15, 15, 12); Feed(p15, A(15), s15, "game:plank");
+            Posts(16, 12); var p16 = New(Coil("flax", 30), Stack("game:plank-oak", 40)); var s16 = String(p16, 16, 12); Feed(p16, A(16), s16, "game:plank");
+            Posts(17, 12); var p17 = New(Coil("flax", 30), Stack("game:plank-oak", 40)); var s17 = String(p17, 17, 12); Feed(p17, A(17), s17, "game:plank");
+            Posts(19, 12, up: 4); var p19 = New(Coil("flax", 40), Stack("game:plank-oak", 40)); var s19 = String(p19, 19, 12, up: 4); if (s19 != null) Feed(p19, A(19), s19, "game:plank");
+            Posts(20, 10); var p20 = New(Coil("reed", 20)); var had20 = Has(p20); var s20 = String(p20, 20, 10, ctrl: true);
+            Check("with Ctrl it is a bridge of three ropes, and it needs no planks", s20 is { State: SpanState.Intact } && s20.Spec.Style == SpanStyle.VBridge, $"{(s20 == null ? p20.Last : $"{s20.Length:0.0} blocks, {20 - Has(p20).Values.Sum():0.0} blocks of rope taken")}");
+            Check("uphill, four blocks on twelve", s19 is { State: SpanState.Intact } && SpanMeta.Unpack(s19.Note).Stepped, $"{(s19 == null ? p19.Last : "cleats on the planks " + SpanMeta.Unpack(s19.Note).Stepped)}");
+
+            // --- lanes 24 to 27: towers. The same twenty blocks and the same load with low ones and high ones, one whose saddles are taken away, and one on pillars of hay
+            ISpan Towers(int lane, int high, string pillar, double kg)
+            {
+                Posts(lane, 20); foreach (var p in new[] { A(lane), B(lane, 20) }) { for (int i = 1; i < high; i++) Set(pillar, p.AddCopy(0, i, 0)); Set("bridgewerks:saddle-east", p.AddCopy(0, high, 0)); }
+                var who = New(Coil("flax", 50), Stack("game:plank-oak", 64)); var s = String(who, lane, 20); if (s != null) { Feed(who, A(lane), s, "game:plank"); if (kg > 0) Load(s, kg); } return s;
+            }
+            var s24 = Towers(24, 4, "game:log-placed-oak-ud", 800); var s25 = Towers(25, 12, "game:log-placed-oak-ud", 800); var s26 = Towers(26, 5, "game:log-placed-oak-ud", 0); var s27 = Towers(27, 10, "game:hay-normal-ud", 4000);
+
+            for (int i = 0; i < 60 && sums.Any(x => x.S.Tension < 1); i++) yield return .1; yield return 7;
+            foreach (var (s, kg, gap) in sums)
+            {
+                var (pull, sag) = Textbook(s, kg); double was = s.Tension;
+                Check($"{gap} blocks with {kg} kg in the middle pull as the sum says", s.State == SpanState.Intact && Math.Abs(was / pull - 1) < .05, $"{was / 9.81:0} kg in the cable, by hand {pull / 9.81:0} kg, off by {100 * (was / pull - 1):0.0} %, sag {sag:0.00}, {100 * s.Strain:0} % used");
+            }
+
+            double plain = sums.First(x => x.Gap == 20 && x.Kg == 800).S.Tension;
+            Check("high towers let the ropes hang deeper, and that takes pull off them", s25.Tension < s24.Tension * .8, $"800 kg over 20 blocks: {plain / 9.81:0} kg pull without towers, {s24.Tension / 9.81:0} with towers of 4 blocks, {s25.Tension / 9.81:0} with towers of 12");
+            foreach (var p in new[] { A(26), B(26, 20) }) for (int i = 1; i <= 5; i++) Set("air", p.AddCopy(0, i, 0)); double before26 = s26.LeftPoints[s26.LeftPoints.Count / 2].Y; yield return 3;
+            Check("without its towers a suspension bridge comes down to its own sag", s26.State != SpanState.Intact || before26 - s26.LeftPoints[s26.LeftPoints.Count / 2].Y > .8, $"its middle sank by {before26 - s26.LeftPoints[s26.LeftPoints.Count / 2].Y:0.00} after both towers were taken away, {s26.State}");
+            Check("a tower of hay does not bear four tonnes", s27.State != SpanState.Intact || sapi.World.BlockAccessor.GetBlock(A(27).AddCopy(0, 5, 0)).Id == 0, $"{s27.State}, {s27.Tension / 9.81:0} kg in the rope over ten blocks of hay, {100 * s27.Strain:0} % of the rope used");
+
+            // --- everything that is taken down
+            bridges.OnAnchorDismantle(p1.Player, At(A(1))); var back1 = Has(p1);
+            Check("a deck of firewood, planks and iron plates comes back as that", Same(had1, back1), $"before {Line(had1)}; after {Line(back1)}");
+            bridges.OnAnchorDismantle(p2.Player, At(A(2))); Check("a suspension bridge gives its rope back", Same(had2, Has(p2)), $"before {Line(had2)}; after {Line(Has(p2))}");
+            bridges.OnAnchorDismantle(p3.Player, At(A(3))); Check("rope with spliced ends comes back with spliced ends", Same(had3, Has(p3)), $"before {Line(had3)}; after {Line(Has(p3))}");
+            bridges.OnAnchorDismantle(p20.Player, At(A(20))); Check("the bridge of three ropes comes back", Same(had20, Has(p20)), $"before {Line(had20)}; after {Line(Has(p20))}");
+            Bay(p0, s0, 5, BridgeAct.SpanDismantle); Check("and so does the first bridge", Same(had0, Has(p0)) && atlas.GetSpan(s0.Id) == null && !atlas.Ropes.Any(r => r.A.Cell != null && r.A.Cell.Equals(A(0))), $"before {Line(had0)}; after {Line(Has(p0))}");
+
+            // --- too much for it: kilogram by kilogram until it goes
+            { var l = s14.LeftPoints; double kg = 40, creaks = 0; var (_, sag) = Textbook(s14, 0); double idle = s14.Strain; var on = Load(s14, kg); int snapped = -1; void Broke(ISpan b) { if (b.Id == s14.Id) snapped = 1; } atlas.SpanBroke += Broke;
+              for (; kg < 3000 && snapped < 0; kg += 40) { on.Properties.Weight = (float)kg; yield return .4; if (s14.Strain > .62 && creaks == 0) creaks = kg; } atlas.SpanBroke -= Broke;
+              Check("a tight bridge of reed rope breaks when it carries too much, and creaks before", snapped > 0 && creaks > 0 && creaks < kg - 40, $"sag {sag:0.00} when empty, {100 * idle:0} % used by its own weight; creaks from {creaks:0} kg, broke at {kg - 40:0} kg, now {s14.State}"); Unload(on); }
+
+            // --- cut, on one side and then on the other
+            atlas.PartRope(s15.LeftRopeId, s15.Length * .7); yield return 1.5; var oneSide = s15.State; atlas.PartRope(s15.RightRopeId, s15.Length * .7); yield return 3; double hangs = s15.LeftPoints[0].Y - s15.LeftPoints[^1].Y;
+            Check("cut on one side it tilts, cut on both it hangs down", oneSide == SpanState.LeftCut && s15.State == SpanState.HangingFromA && hangs > 6, $"{oneSide}, then {s15.State}, its end {hangs:0.0} below the post");
+            bridges.DismantleSpan(p15.Player, s15); Check("what is left of it can be taken down", atlas.GetSpan(s15.Id) == null && Has(p15).Any(k => k.Key.Contains("coil")), $"before {Line(had15)}; after {Line(Has(p15))}");
+            sapi.World.BlockAccessor.BreakBlock(B(16, 12), null); yield return 2.5; Check("without its post it hangs from the other one", s16.State == SpanState.HangingFromA, $"{s16.State}");
+
+            // --- an animal finds its own way over
+            { var from = A(17).ToVec3d().Add(-.5, 0, .5); var goat = Creature("game:sheep-bighorn-adult-female", from.AddCopy(0, .05, 0)); walkers.Add(goat); var ai = goat.GetBehavior<EntityBehaviorTaskAI>(); foreach (var t in ai.TaskManager.AllTasks.ToArray()) ai.TaskManager.StopTask(t.GetType()); ai.TaskManager.AllTasks.Clear();
+              var to = B(17, 12).ToVec3d().Add(1.5, 0, .5); double low = 99, load = 0; bool stuck = false, done = false; ai.PathTraverser.NavigateTo(to, .02f, 1.2f, () => done = true, () => stuck = true, null, true, 9999, 1);
+              for (double t = 0; t < 25 && !done && !stuck; t += .1) { ai.PathTraverser.OnGameTick(.1f); yield return .1; low = Math.Min(low, goat.Pos.Y - oy); load = Math.Max(load, s17.Strain); }
+              Check("a sheep walks over by itself", done || goat.Pos.X > to.X - 2, $"{(done ? "arrived" : stuck ? "found no way" : "did not arrive")}, {goat.Pos.X - from.X:0.0} of {to.X - from.X:0.0} blocks, lowest {low:0.00}, {100 * load:0} % used"); walkers.Remove(goat); goat.Die(EnumDespawnReason.Removed); }
+
+            // --- what has to be there after a restart
+            Posts(21, 12); var p21 = New(Coil("flax", 30), Stack("game:plank-oak", 40), Stack("game:firewood", 20), Stack("game:axe-felling-copper", 1)); var s21 = String(p21, 21, 12); Feed(p21, A(21), s21, "game:plank", 5); Feed(p21, A(21), s21, "game:firewood"); Hold(p21, "game:axe"); Bay(p21, s21, 6, BridgeAct.PrySlat); for (int i = 0; i < 4; i++) bridges.OnAnchorTune(p21.Player, At(A(21)), true);
+            Posts(22, 12); var p22 = New(Coil("flax", 15)); String(p22, 22, 12); Posts(23, 12); var p23 = New(Coil("flax", 30), Stack("game:plank-oak", 40)); var s23 = String(p23, 23, 12); Feed(p23, A(23), s23, "game:plank"); atlas.PartRope(s23.LeftRopeId, 4);
+            yield return 4; foreach (var (e, _) in loads.ToArray()) Unload(e); yield return 1;
+            sapi.WorldManager.SaveGame.StoreData(Kept, Encoding.UTF8.GetBytes(string.Join("\n", new[] { FormattableString.Invariant($"{ox} {oy} {oz}"), Digest(s21), Digest(s23), Digest(s4) })));
+        }
+
+        static string Digest(ISpan s) => s == null ? "none" : FormattableString.Invariant($"{s.Id} {s.State} {s.Length:0.00} {string.Concat(s.Planks.Select(p => p ? 1 : 0))} {s.Spec.SlatKgPerBlock:0.0} {s.LeftPoints[s.LeftPoints.Count / 2].Y:0.0} {s.Note}");
+
+        IEnumerable<double> Again()
+        {
+            var kept = sapi.WorldManager.SaveGame.GetData(Kept) is { } raw ? Encoding.UTF8.GetString(raw).Split('\n') : Array.Empty<string>();
+            foreach (var w in Ground(29)) yield return w; if (kept.Length < 4) { Check("the first run left its bridges", false, $"{kept.Length} lines"); yield break; }
+            var o = kept[0].Split(' ').Select(int.Parse).ToArray(); (ox, oy, oz) = (o[0], o[1], o[2]); yield return 3;
+            foreach (var (name, line) in new[] { ("a deck of two kinds with a hole, let down", kept[1]), ("a bridge cut on one side", kept[2]), ("the one of thirty blocks", kept[3]) })
+            {
+                var want = line.Split(' ', 7); var s = atlas.GetSpan(Guid.Parse(want[0])); var have = Digest(s).Split(' ', 7); bool same = s != null && Enumerable.Range(0, 5).All(i => want[i] == have[i]) && want[6] == have[6] && Math.Abs(double.Parse(want[5], System.Globalization.CultureInfo.InvariantCulture) - double.Parse(have[5], System.Globalization.CultureInfo.InvariantCulture)) < .25;
+                Check($"after a restart: {name}", same, $"before {line[37..Math.Min(line.Length, 100)]}; after {(s == null ? "gone" : Digest(s)[37..Math.Min(Digest(s).Length, 100)])}");
+            }
+            int id = 910001; var p = Person("robot" + id, id); Fill(p, Coil("flax", 15)); var s22 = String(p, 22, 12);
+            Check("a first cable from before the restart still gets its second one", s22 is { State: SpanState.Intact } && atlas.Ropes.Count(r => r.A.Cell != null && r.A.Cell.Equals(A(22))) == 2, $"{(s22 == null ? "no bridge" : s22.State.ToString())}, {atlas.Ropes.Count(r => r.A.Cell != null && r.A.Cell.Equals(A(22)))} ropes at the post, told: {p.Last}");
+            var s21 = SpanAt(A(21)); if (s21 != null) { Fill(p); bridges.OnAnchorDismantle(p.Player, At(A(21))); Check("and the deck of two kinds comes back as two kinds", Has(p).GetValueOrDefault("game:plank-oak") == 10 && Has(p).GetValueOrDefault("game:firewood") >= 2, $"{Line(Has(p))}"); }
+        }
+
+        /// <summary>Everything a bridge is built from can be made in survival, out of things that exist.</summary>
+        void Recipes()
+        {
+            var mine = sapi.World.Blocks.Where(b => b?.Code?.Domain == "bridgewerks").ToList(); var made = sapi.World.GridRecipes.Where(r => r.Output?.Code?.Domain == "bridgewerks").ToList(); string Kind(AssetLocation c) { string p = c.Path; foreach (var d in new[] { "-north", "-east", "-south", "-west", "-ns", "-we" }) if (p.EndsWith(d)) p = p[..^d.Length]; return p; }
+            var kinds = mine.Select(b => Kind(b.Code)).Distinct().ToList(); var without = kinds.Where(k => !made.Any(r => Kind(r.Output.Code) == k)).ToList();
+            var odd = new List<string>(); foreach (var r in made) foreach (var g in r.ResolvedIngredients ?? Array.Empty<CraftingRecipeIngredient>()) if (g?.Code != null && !(g.Type == EnumItemClass.Item ? sapi.World.Items.Any(i => i?.Code != null && WildcardUtil.Match(g.Code, i.Code)) : sapi.World.Blocks.Any(b => b?.Code != null && WildcardUtil.Match(g.Code, b.Code)))) odd.Add($"{r.Output.Code.Path} needs {g.Code}");
+            Check("every block has a recipe of things that exist", kinds.Count > 0 && without.Count == 0 && odd.Count == 0, $"{kinds.Count} kinds, {made.Count} recipes; without one: {string.Join(" ", without)}; missing: {string.Join("; ", odd.Distinct().Take(6))}");
+            string page = Lang.GetL("en", "bridgewerks:handbook-text"); Check("the handbook page is there", page.Length > 200, $"{page.Length} letters");
+        }
+    }
+}
