@@ -14,7 +14,8 @@ namespace BridgeWerks
             var a = Middle(s, 0); var b = Middle(s, s.LeftPoints.Count - 1); int ropes = s.Spec.Style == SpanStyle.VBridge ? 1 : 2; var c = s.Spec.Cable;
             double span = Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Z - a.Z) * (b.Z - a.Z));
             double deck = ropes == 1 ? 0 : s.Planks.Count(p => p) * s.Length / s.Stations * s.Spec.SlatKgPerBlock;
-            return new Hung(span, b.Y - a.Y, s.Length, ropes, deck + ropes * s.Length * c.KgPerBlock, c.Breaks, c.Stretch);
+            string laid = ropes == 2 && s.Planks.Contains(true) && s.Planks.Contains(false) ? string.Concat(s.Planks.Select(p => p ? '1' : '0')) : null;
+            return new Hung(span, b.Y - a.Y, s.Length, ropes, deck + ropes * s.Length * c.KgPerBlock, c.Breaks, c.Stretch, laid, ropes * s.Length * c.KgPerBlock);
         }
 
         /// <summary>How far the middle hangs below the straight line between the posts, right now.</summary>
@@ -26,17 +27,35 @@ namespace BridgeWerks
 
         static Vec3d Middle(ISpan s, int i) => s.Spec.Style == SpanStyle.VBridge || s.RightPoints.Count != s.LeftPoints.Count ? s.LeftPoints[i] : (s.LeftPoints[i] + s.RightPoints[i]) * .5;
 
-        static readonly Dictionary<Guid, (Hung Of, double MainSag, double Kg)> known = new();
+        /// <summary>Whether a bridge with these four ends is no rectangle, seen from above: one bank a little aside, or one post further back. Then the braces of its deck pull at the ropes.</summary>
+        public static bool Askew(Vec3d aL, Vec3d aR, Vec3d bL, Vec3d bR)
+        {
+            static double Far(Vec3d p, Vec3d q) => Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Z - q.Z) * (p.Z - q.Z));
+            return Math.Abs(Far(aL, bR) - Far(aR, bL)) > .1 || Math.Abs(Far(aL, bL) - Far(aR, bR)) > .1;
+        }
+        static bool Askew(ISpan s) => s.Spec.Style != SpanStyle.VBridge && s.RightPoints.Count == s.LeftPoints.Count && Askew(s.LeftPoints[0], s.RightPoints[0], s.LeftPoints[^1], s.RightPoints[^1]);
+
+        static readonly Dictionary<Guid, (Hung Of, double MainSag, double Rise, double Harder, double Kg)> known = new();
         /// <summary>What it bears in the middle, on top of itself. Worked out again only when the bridge has changed.</summary>
         public static double Limit(ISpan s, SpanMeta meta)
         {
-            var h = Look(s); h = h with { Span = Math.Round(h.Span, 2), Rise = Math.Round(h.Rise, 2) };
+            var h = Look(s); h = h with { Span = Math.Round(h.Span, 2), Rise = Math.Round(h.Rise, 2) }; double main = s.MainSag, rise = 0, harder = 1;
+            if (main > 0 && meta.Towers is { Length: >= 12 } t)
+            {
+                // Between towers that are not alike on the left and on the right, the flatter cable goes first.
+                double Side(double topA, double topB, IReadOnlyList<Vec3d> deck) => MainSag(h.Span, topA - deck[0].Y, topB - deck[^1].Y);
+                double l = Side(t[1], t[7], s.LeftPoints), r = Side(t[4], t[10], s.RightPoints); main *= Math.Round(2 * Math.Min(l, r) / (l + r), 2);
+                rise = Math.Round(Math.Abs(t[7] - t[1]) > Math.Abs(t[10] - t[4]) ? t[7] - t[1] : t[10] - t[4], 2);
+            }
+            // Something else pulls as well: the braces of a crooked deck, or a ship that has drifted off with one end. What the ropes really pull tells how much.
+            if (Askew(s) || main > 0 && new[] { s.ALeft, s.ARight, s.BLeft, s.BRight }.Any(e => e.Tie != RopeTie.World))
+                harder = Math.Clamp(Math.Round(s.Tension / Math.Max(1, main > 0 ? Slung(h, main, 0, .5, rise) : With(h, 0).Pull) * 10) / 10, 1, 100);
             lock (known)
             {
-                if (known.TryGetValue(s.Id, out var k) && k.Of == h && k.MainSag == s.MainSag) return k.Kg;
+                if (known.TryGetValue(s.Id, out var k) && (k.Of, k.MainSag, k.Rise, k.Harder) == (h, main, rise, harder)) return k.Kg;
                 if (known.Count > 64) known.Clear();
-                double kg = Bears(h, s.MainSag, meta.Towers is { Length: >= 12 } t ? (t[7] + t[10] - t[1] - t[4]) / 2 : 0);
-                known[s.Id] = (h, s.MainSag, kg); return kg;
+                double kg = Bears(h, main, rise, harder);
+                known[s.Id] = (h, main, rise, harder, kg); return kg;
             }
         }
     }
