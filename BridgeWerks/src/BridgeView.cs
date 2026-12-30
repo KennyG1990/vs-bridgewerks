@@ -156,7 +156,7 @@ namespace BridgeWerks
             double main = 0, towerRise = 0; string says = "hint-outlook";
             var from = new BlockPos((int)Math.Floor(a.X), (int)Math.Floor(a.Y), (int)Math.Floor(a.Z), 0); var ba = capi.World.BlockAccessor;
             // Each bank has one post or two. The bridge hangs on two only when both banks have them.
-            var (fromTwo, postTwo) = (BridgeSystem.SiblingOf(ba, from), post == null ? null : BridgeSystem.SiblingOf(ba, post)); bool pairs = fromTwo != null && (post == null || postTwo != null);
+            var (fromTwo, postTwo) = (BridgeSystem.SiblingOf(ba, from, post), post == null ? null : BridgeSystem.SiblingOf(ba, post, from)); bool pairs = fromTwo != null && (post == null || postTwo != null);
             // Over two posts both saddles count, and the lower one decides.
             if (TowerOver(from, pairs ? fromTwo : null) is { } here && (post == null ? here : TowerOver(post, pairs ? postTwo : null)) is { } there)
             {
