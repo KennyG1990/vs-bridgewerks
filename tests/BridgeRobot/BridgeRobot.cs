@@ -103,7 +103,7 @@ namespace BridgeRobot
                 {
                     atlas = api.ObjectCache.TryGetValue("atlasphysics.api", out var raw) ? raw as IAtlasPhysicsApi : null; bridges = api.ModLoader.GetModSystem<BridgeSystem>();
                     if (atlas == null || bridges == null) return TextCommandResult.Error("Atlas Core or BridgeWerks is missing");
-                    mode = (string)a[0]; pass = fail = 0; wait = 0; active = (mode == "again" ? Again() : mode == "cuts" ? Cuts() : mode == "steps" ? Steps() : All()).GetEnumerator();
+                    mode = (string)a[0]; pass = fail = 0; wait = 0; active = (mode == "again" ? Again() : mode == "cuts" ? Cuts() : mode == "steps" ? Steps() : mode == "old" ? Old() : mode == "upgraded" ? Upgraded() : All()).GetEnumerator();
                     tick = api.Event.RegisterGameTickListener(Step, 20);
                     return TextCommandResult.Success("started " + mode);
                 });
@@ -426,6 +426,36 @@ namespace BridgeRobot
         }
 
         static string Digest(ISpan s) => s == null ? "none" : FormattableString.Invariant($"{s.Id} {s.State} {s.Length:0.00} {string.Concat(s.Planks.Select(p => p ? 1 : 0))} {s.Spec.SlatKgPerBlock:0.0} {s.LeftPoints[s.LeftPoints.Count / 2].Y:0.0} {s.Note}");
+
+        /// <summary>Four bridges, built with the published version. Nothing in here may ask for anything that version does not have.</summary>
+        IEnumerable<double> Old()
+        {
+            foreach (var w in Ground(6)) yield return w; Blow("still"); int id = 940001; Somebody New(params ItemStack[] what) { var p = Person("robot" + id, id++); Fill(p, what); return p; }
+            Posts(0, 10); var p0 = New(Coil("flax", 30), Stack("game:plank-oak", 64), Lamp("copper", "plain")); var s0 = String(p0, 0, 10); Feed(p0, A(0), s0, "game:plank"); Hold(p0, "game:lantern"); Bay(p0, s0, 4, BridgeAct.ToggleLantern); bool lit = !p0.Bar.Any(x => DeckMaterial.IsLantern(x.Itemstack));
+            Posts(1, 20); foreach (var q in new[] { A(1), B(1, 20) }) { for (int i = 1; i < 5; i++) Set("game:log-placed-oak-ud", q.AddCopy(0, i, 0)); Set("bridgewerks:saddle-east", q.AddCopy(0, 5, 0)); } var p1 = New(Coil("flax", 50), Stack("game:plank-oak", 64)); var s1 = String(p1, 1, 20); Feed(p1, A(1), s1, "game:plank");
+            Posts(2, 10); var p2 = New(Coil("reed", 20)); var s2 = String(p2, 2, 10, ctrl: true);
+            Posts(3, 12); var p3 = New(Coil("flax", 30), Stack("game:plank-oak", 64)); var s3 = String(p3, 3, 12); Feed(p3, A(3), s3, "game:plank"); atlas.CutSpanCable(s3.Id, true, s3.Length * .4);
+            yield return 5; var all = new[] { s0, s1, s2, s3 }; Check("the published version builds four bridges", lit && all.All(s => s != null && atlas.GetSpan(s.Id) != null), $"{string.Join(", ", all.Select(s => s == null ? "none" : $"{s.Spec.Style} {s.State} {s.Length:0.0}"))}, the lantern {(lit ? "hangs" : "does not hang")}");
+            sapi.WorldManager.SaveGame.StoreData(Kept, Encoding.UTF8.GetBytes(string.Join("\n", new[] { FormattableString.Invariant($"{ox} {oy} {oz}") }.Concat(all.Select(Digest)))));
+        }
+
+        /// <summary>The same world with this version: the bridges are what they were, and taken down they give back what went into them.</summary>
+        IEnumerable<double> Upgraded()
+        {
+            var kept = sapi.WorldManager.SaveGame.GetData(Kept) is { } raw ? Encoding.UTF8.GetString(raw).Split('\n') : Array.Empty<string>();
+            foreach (var w in Ground(6)) yield return w; if (kept.Length < 5) { Check("the published version left its bridges", false, $"{kept.Length} lines"); yield break; }
+            var o = kept[0].Split(' ').Select(int.Parse).ToArray(); (ox, oy, oz) = (o[0], o[1], o[2]); yield return 4; int id = 950001;
+            // The published version wrote down the length of the deck for a suspension bridge, not that of its longer main cables. More than it wrote down cannot come back.
+            foreach (var (lane, name, rope, planks) in new[] { (0, "a rope bridge with a lantern", 21.6, 1), (1, "a suspension bridge", 40.8, 1), (2, "a bridge of three ropes", 10.8, 0), (3, "a bridge cut on one side", 25.8, 1) })
+            {
+                var want = kept[lane + 1].Split(' ', 7); var s = atlas.GetSpan(Guid.Parse(want[0])); if (s == null) { Check("from the published version: " + name, false, $"it is gone"); continue; }
+                double was = double.Parse(want[2], System.Globalization.CultureInfo.InvariantCulture); string laid = string.Concat(s.Planks.Select(x => x ? 1 : 0)); int bays = s.Planks.Count(x => x); double bears = s.State == SpanState.Intact ? Rigger.Limit(s, SpanMeta.Unpack(s.Note)) : 0;
+                bool same = s.State.ToString() == want[1] && Math.Abs(s.Length - was) < .25 && laid == want[3] && (s.State != SpanState.Intact || bears > 50);
+                var p = Person("robot" + id, id++); Fill(p); p.Body.Pos.SetPos(A(lane).X - 2, oy, A(lane).Z); bridges.OnAnchorDismantle(p.Player, At(A(lane))); var got = Has(p); double back = got.Where(k => k.Key.Contains("coil")).Sum(k => k.Value); int per = SpanMeta.Unpack(s.Note).ItemsPerSlat;
+                bool all = atlas.GetSpan(s.Id) == null && Math.Abs(back - rope) < .6 && got.GetValueOrDefault("game:plank-oak") == planks * bays * per && (lane != 0 || p.Bar.Count(x => DeckMaterial.IsLantern(x.Itemstack)) == 1);
+                Check("from the published version: " + name, same && all, $"was {want[1]} {was:0.0} {want[3]}, is {s.State} {s.Length:0.0} {laid}, bears {bears:0} kg; {rope:0.0} blocks of rope and {planks * bays * per} planks went in, back: {Line(got)}");
+            }
+        }
 
         IEnumerable<double> Again()
         {
