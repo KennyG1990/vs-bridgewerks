@@ -161,9 +161,13 @@ namespace BridgeWerks
         /// <summary>Two posts with no third one beside either of them, as close as the two of one bank.</summary>
         internal static bool OneBank(BlockPos a, BlockPos b) => a.dimension == b.dimension && a.Y == b.Y && a.HorDistanceSqTo(b.X, b.Z) <= MostApart * MostApart;
 
+        /// <summary>A deck is at least as long as it is wide. So of four posts close together the short sides are the banks, and no rope runs along one of them.</summary>
+        internal static bool WiderThanLong(double away, BlockPos a, BlockPos a2, BlockPos b, BlockPos b2) => away < Math.Max(a.DistanceTo(a2), b.DistanceTo(b2)) - .01;
+
         internal static BlockPos SecondPost(IBlockAccessor ba, BlockPos pos, BlockPos over = null, System.Func<BlockPos, bool> may = null)
         {
-            if (over != null && over.dimension != pos.dimension) over = null;      // from a ship to land the numbers say nothing about the way
+            // From a ship to land the numbers say nothing about the way, and neither do they from one ship to another: each lies at a place of its own, far from the next.
+            if (over != null && (over.dimension != pos.dimension || pos.dimension != 0 && over.HorDistanceSqTo(pos.X, pos.Z) > 1e6)) over = null;
             int ox = over == null ? 0 : over.X - pos.X, oz = over == null ? 0 : over.Z - pos.Z;
             BlockPos best = null; double bestDist = double.MaxValue; var probe = new BlockPos(pos.dimension);
             for (int dx = -4; dx <= 4; dx++)
@@ -503,6 +507,8 @@ namespace BridgeWerks
                 Err(by, sess.PairedA == null && sibB == null && OneBank(sess.AnchorA, sel.Position) ? "same-bank" : sibB != null ? "second-post-there" : sess.PairedA != null ? "second-post-here" : "second-post-both");
                 return true;
             }
+
+            if (!sneak && WiderThanLong(chord, sess.AnchorA, sess.PairedA, sel.Position, sibB)) { Err(by, "wider-than-long"); return true; }
 
             // Dynamic procedural cable length (no arbitrary cap!): natural ~6% initial sag (auto-splices matching coils across inventory!)
             double neededOne = Math.Round(chord * 1.06 + 0.15, 1);
