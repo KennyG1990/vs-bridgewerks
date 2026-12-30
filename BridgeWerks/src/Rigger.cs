@@ -85,10 +85,11 @@ namespace BridgeWerks
         public static double Moving(double restingKg, bool suspension) => suspension ? restingKg : restingKg / 2;
 
         /// <summary>How many kilograms more it bears at rest, on the middle line of the deck, wherever along the bridge they stand. Nothing if the deck alone is too much.</summary>
-        /// <param name="harder">How many times as hard its ropes pull as they should with that deck, because something else pulls at them as well.</param>
-        public static double Bears(Hung b, double mainSag = 0, double towerRise = 0, double harder = 1)
+        /// <param name="harder">How many times as hard its ropes pull as they should with that deck, because it hangs crooked and pulls at itself.</param>
+        /// <param name="besides">What pulls at each rope besides the deck, in newtons: the wind, or somebody who is on it already.</param>
+        public static double Bears(Hung b, double mainSag = 0, double towerRise = 0, double harder = 1, double besides = 0)
         {
-            double hold = b.Breaks / Math.Max(1, harder); var spots = mainSag > 0 ? new[] { .5, towerRise > 0 ? .94 : .06 } : b.Laid == null ? new[] { .5, .2, .06 } : new[] { .5, .06, .2, .35, .65, .8, .94 };
+            double hold = (b.Breaks - besides) / Math.Max(1, harder); var spots = mainSag > 0 ? new[] { .5, towerRise > 0 ? .94 : .06 } : b.Laid == null ? new[] { .5, .2, .06 } : new[] { .5, .06, .2, .35, .65, .8, .94 };
             bool Holds(double kg) { foreach (double at in spots) if ((mainSag > 0 ? Slung(b, mainSag, kg, at, towerRise) : With(b, kg, at).Pull) >= hold) return false; return true; }
             if (!Holds(0)) return 0;
             double lo = 0, hi = b.Breaks * b.Ropes / Gravity * 2;
