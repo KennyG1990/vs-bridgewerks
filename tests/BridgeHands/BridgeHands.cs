@@ -87,7 +87,7 @@ namespace BridgeHands
             api.ChatCommands.Create("hands").WithArgs(api.ChatCommands.Parsers.Word("part")).HandleWith(a =>
             {
                 capi.Settings.Bool["immersiveMouseMode"] = true; capi.Input.MouseWorldInteractAnyway = true; told.Clear();
-                run = ((string)a[0] switch { "make" => Make(), "ten" => Ten(), "thirty" => Thirty(), "lead" => Lead(), "snap" => Snap(), "cut" => Cut(), "chain" => ChainCut(), "after" => After(), "down" => Down(), "towers" => Towers(), var x => throw new Exception("no part called " + x) }).GetEnumerator(); wait = 0; return TextCommandResult.Success();
+                run = ((string)a[0] switch { "make" => Make(), "ten" => Ten(), "thirty" => Thirty(), "lead" => Lead(), "snap" => Snap(), "cut" => Cut(), "chain" => ChainCut(), "after" => After(), "down" => Down(), "towers" => Towers(), "across" => Across(), var x => throw new Exception("no part called " + x) }).GetEnumerator(); wait = 0; return TextCommandResult.Success();
             });
         }
         public override void Dispose() { harmony?.UnpatchAll("bridgehands"); me = null; }
@@ -332,6 +332,36 @@ namespace BridgeHands
                 foreach (var w in Way(P(gap + 3, -4), P(gap + 3, -8))) yield return w; Look(P(9, .5, high < 5 ? .5 : 3)); foreach (var w in Shot(shot)) yield return w; foreach (var w in Way(P(gap + 3, -4), P(gap + 2.2, .5))) yield return w;
                 var t = new Trip(); foreach (var w in Over(false, false, t, _ => Half(shot + "-deck"))) yield return w; Check("and it is walked over", t.Over && t.Hurt <= 0 && t.Stuck <= 1, $"{Told(t)}");
             }
+        }
+
+        /// <summary>From one bank only: a grapnel over the gap, hand over hand across with the bridge rope in tow, and the bridge hangs. Nobody goes round and nobody touches the ground below.</summary>
+        IEnumerable<double> Across()
+        {
+            foreach (var w in Site(16, 16)) yield return w; if (capi.World.GetItem(new AssetLocation("ropewerks:grapnel")) == null) { Log($"SKIP across: this RopeWerks has no grapnel yet"); yield break; }
+            foreach (var w in Server(() => { for (int z = -4; z <= 7; z++) Yard.Sapi.World.BlockAccessor.SetBlock(Yard.Id("game:stonebricks-granite"), new BlockPos(x0 + gap + 3, top + 1, z0 + z, 0)); })) yield return w;
+            foreach (var w in Give(("ropewerks:coil-leather*28", 1), ("bridgewerks:anchor-north", 2), ("ropewerks:coil-flax*40", 1), ("game:plank-oak", 64), ("off:ropewerks:grapnel", 1))) yield return w;
+            foreach (var w in SetPost(West, 1)) yield return w; foreach (var w in Take(2)) yield return w; foreach (var w in OnPost(West)) yield return w; Log($"the bridge rope is begun: {Hint}");
+            // The grapnel goes over a little to the side, so that its rope is not in the way of the other post.
+            foreach (var w in Take(0)) yield return w; foreach (var w in Go(P(-1.2, 1.6))) yield return w; Look(P(gap + 3, 4.5, 17)); yield return .4; mouse.Invoke(game, new object[] { EnumMouseButton.Right, true }); yield return 1.4; mouse.Invoke(game, new object[] { EnumMouseButton.Right, false }); yield return 4;
+            IRope R() => ItemCoil.RopeOf(Hand.Itemstack) is { } id ? Seen.GetRope(id) : null; var r = R(); var p = r?.PointAt(0); Check("the grapnel flies over the gap", p != null && p.X - x0 > gap + 3.6, $"{(p == null ? "no rope" : $"it lies {p.X - x0:0.0} over and {p.Y - top - 1:0.0} high")}, told: {told.LastOrDefault()}"); if (r == null) yield break;
+            Look(P(gap + 3, 4.5, 1.5)); yield return .2; mouse.Invoke(game, new object[] { EnumMouseButton.Right, true }); for (int i = 0; i < 200 && R()?.A.Tie == RopeTie.Loose; i++) yield return .1; yield return 1.2; mouse.Invoke(game, new object[] { EnumMouseButton.Right, false }); yield return .4;
+            r = R(); Check("hauled back it holds behind the wall", r?.A.Tie == RopeTie.World, $"{r?.A.Tie}, {r?.Tension / 9.81:0} kg"); if (r?.A.Tie != RopeTie.World) yield break; var line = r.Id; foreach (var w in OnPost(West)) yield return w; yield return .6; IRope Line() => Seen.GetRope(line);
+            Check("its other end is tied to the near post", Line()?.B.Tie == RopeTie.World && Hand.Empty, $"{Line()?.B.Tie}, in the hand: {Hand.Itemstack?.Collectible.Code}"); foreach (var w in Shot("x1-the-line", true)) yield return w;
+            // With an empty hand onto the rope and across, looking where one goes.
+            foreach (var w in Take(6)) yield return w; foreach (var w in Go(P(.35, 1.3), near: .2)) yield return w; Vec3d Near() { var h = Line(); Vec3d best = h.PointAt(h.Length - 2); for (double s = .8; s < 4; s += .1) { var q = h.PointAt(h.Length - s); if (Math.Abs(q.X - x0 - 2.2) < Math.Abs(best.X - x0 - 2.2)) best = q; } return best; }
+            for (int k = 0; k < 6 && Seen.Climbing == null; k++) { for (int i = 0; i < 6; i++) { Look(Near()); yield return .05; } if (k == 0) Log($"  at the rope: {Hint}"); foreach (var w in Click()) yield return w; yield return .4; }
+            Check("an empty hand takes hold of the rope beside the post", Seen.Climbing != null, $"{(Seen.Climbing == null ? "not" : "on it")}, told: {told.LastOrDefault()}"); if (Seen.Climbing == null) yield break;
+            double low = 99, strain = 0; frames.Each = _ => { low = Math.Min(low, Me.Pos.Y - top - 1); strain = Math.Max(strain, Line()?.Strain ?? 0); }; var clock = Stopwatch.StartNew(); bool seen = false; Key("walkforward", true);
+            while (clock.Elapsed.TotalSeconds < 60 && Seen.Climbing != null) { Look(P(gap + 4, 4.8, 2.4)); yield return .05; if (!seen && Me.Pos.X - x0 > gap / 2.0) { seen = true; Key("walkforward", false); foreach (var w in Shot("x2-hand-over-hand")) yield return w; Key("walkforward", true); } }
+            yield return .4; Key("walkforward", false); yield return .8; frames.Each = null;
+            Check("and climbs across to the other bank", Me.Pos.X - x0 > gap && Me.Pos.Y > top + .8, $"{Me.Pos.X - x0:0.0} of {gap} over and {Me.Pos.Y - top - 1:0.0} high after {clock.Elapsed.TotalSeconds:0} s, lowest {low:0.0}, {100 * strain:0} % of the rope used"); if (Me.Pos.X - x0 < gap) yield break;
+            foreach (var w in Go(P(gap + 2.2, .5))) yield return w; foreach (var w in SetPost(East, 1)) yield return w; foreach (var w in Take(2)) yield return w; yield return .4; string still = Hint; foreach (var w in OnPost(East)) yield return w; for (int i = 0; i < 30 && Bridge == null; i++) yield return .1;
+            Check("the bridge rope came along and hangs", Bridge is { State: SpanState.Intact }, $"{(Bridge == null ? "no bridge" : $"{Bridge.Length:0.0} blocks a side")}, at the other post it said: {still}, told: {told.LastOrDefault()}"); if (Bridge == null) yield break;
+            foreach (var w in FeedAll(East, 3)) yield return w; Check("and gets its deck", Bridge.Planks.All(q => q), $"{Bridge.Planks.Count(q => q)} of {Bridge.Stations}"); foreach (var w in Shot("x3-bridge-and-line", true)) yield return w;
+            // The line has done its work.
+            foreach (var w in Take(6)) yield return w; var foot = Line().PointAt(0); foreach (var w in Go(new Vec3d(foot.X - 2.2, 0, foot.Z + .8))) yield return w; Key("sprint", true); yield return .2; for (int k = 0; k < 6 && Line() != null; k++) { for (int i = 0; i < 5; i++) { Look(Line()?.PointAt(.1) ?? foot); yield return .05; } foreach (var w in Click()) yield return w; yield return .5; } Key("sprint", false); yield return .4;
+            Check("rope and grapnel come back into the bag", Line() == null && Rope > 28 && Count("ropewerks:grapnel") + (capi.World.Player.InventoryManager.OffhandHotbarSlot.Itemstack?.Collectible.Code.Path == "grapnel" ? 1 : 0) == 1, $"{(Line() == null ? "" : "the line still hangs, ")}{Rope:0.0} blocks of rope in the bag, told: {told.LastOrDefault()}");
+            var t = new Trip(); foreach (var w in Over(false, false, t)) yield return w; Check("home over the new bridge", t.Over && t.Hurt <= 0 && t.Stuck <= 1, $"{Told(t)}");
         }
 
         /// <summary>The world has been loaded again: is it all still there, and does it still bear?</summary>
