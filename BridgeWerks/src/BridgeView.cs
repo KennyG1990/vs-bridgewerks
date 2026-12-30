@@ -140,16 +140,21 @@ namespace BridgeWerks
             else hint.Say("");
         }
 
-        (double Across, double Rise, string Says) outlook;
+        (double Across, double Rise, BlockPos Post, string Says) outlook;
         /// <summary>What the bridge would bear with this rope and a deck of planks, before any rope is spent on it.</summary>
         string Outlook(Vec3d a, Vec3d b)
         {
             double across = Math.Round(Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Z - a.Z) * (b.Z - a.Z)) * 2) / 2, rise = Math.Round((b.Y - a.Y) * 2) / 2;
             if (preview.Breaks <= 0 || across < 2) return "";
-            if (outlook.Says != null && outlook.Across == across && outlook.Rise == rise) return outlook.Says;
+            var post = capi.World.Player.CurrentBlockSelection?.Position is { } at && capi.World.BlockAccessor.GetBlock(at) is BlockAnchor ? at : null;
+            if (outlook.Says != null && outlook.Across == across && outlook.Rise == rise && Equals(outlook.Post, post)) return outlook.Says;
             double length = Math.Sqrt(across * across + rise * rise) * 1.06 + .15;
-            double kg = Rigger.Bears(new Rigger.Hung(across, rise, length, 2, length * (18 * preview.Width / 1.4 + 2 * preview.KgPerBlock), preview.Breaks, preview.Stretch));
-            outlook = (across, rise, kg < 10 ? Lang.Get("bridgewerks:hint-outlook-none") : Lang.Get("bridgewerks:hint-outlook", AnchorEntity.Kilos(Math.Floor(kg / 10) * 10)));
+            // With a saddle over both posts it will be a suspension bridge, and that is as strong as its towers are tall.
+            double main = 0, towerRise = 0; var ba = capi.World.BlockAccessor;
+            if (post != null && BridgeSystem.SaddleOver(ba, new BlockPos((int)Math.Floor(a.X), (int)Math.Floor(a.Y), (int)Math.Floor(a.Z), post.dimension)) is { } sa && BridgeSystem.SaddleOver(ba, post) is { } sb)
+                (main, towerRise) = (Rigger.MainSag(across, (sa.Y - Math.Floor(a.Y) + sb.Y - post.Y) / 2), sb.Y - sa.Y);
+            double kg = Rigger.Bears(new Rigger.Hung(across, rise, length, 2, length * (18 * preview.Width / 1.4 + 2 * preview.KgPerBlock), preview.Breaks, preview.Stretch), main, towerRise);
+            outlook = (across, rise, post?.Copy(), kg < 10 ? Lang.Get("bridgewerks:hint-outlook-none") : Lang.Get("bridgewerks:hint-outlook", AnchorEntity.Kilos(Math.Floor(kg / 10) * 10)));
             return outlook.Says;
         }
 
@@ -199,7 +204,8 @@ namespace BridgeWerks
             }
 
             // 2. Protect bridge backing cables from accidental RopeWerks single-cable CoilUp: Ctrl+RMB on any span routes to clean bridge dismantle!
-            if (ctrl && stack == null)
+            // With something in the hand only at the knots, where RopeWerks would coil up a single cable.
+            if (ctrl && (stack == null || aimedSpan == null))
             {
                 var eye = me.Pos.XYZ.AddCopy(me.LocalEyePos.X, me.LocalEyePos.Y, me.LocalEyePos.Z);
                 var view = me.Pos.GetViewVector();
@@ -209,7 +215,9 @@ namespace BridgeWerks
                 double best = reach;
                 foreach (var sp in atlas.Spans)
                 {
-                    if (sp.Nearest(eye, look, best, out _, out _, out double away)) { best = away; hitSpan = sp; }
+                    if (stack == null && sp.Nearest(eye, look, best, out _, out _, out double away)) { best = away; hitSpan = sp; }
+                    foreach (var cable in new[] { sp.LeftRopeId, sp.RightRopeId })
+                        if (cable != Guid.Empty && atlas.GetRope(cable) is { } rope && rope.Nearest(eye, look, best, out double along, out double near, out double beside) && beside < .3 + near * .025 && (stack == null || along < .6 || along > rope.Length - .6)) { best = near; hitSpan = sp; }
                 }
                 if (hitSpan != null)
                 {
@@ -502,10 +510,8 @@ namespace BridgeWerks
                 double towerTopY = (tAL.Y + tBL.Y) * 0.5;
                 double hTower = Math.Max(1.0, towerTopY - deckMidY);
 
-                // Authentic Golden Gate sweeping catenary: dips dramatically from tower saddles down to ~1.35m above midspan!
-                double overSag = isGrand || hTower >= 5.0
-                    ? GameMath.Clamp(hTower - 1.35, 0.5, Math.Max(0.8, hTower - 1.15))
-                    : GameMath.Clamp(hTower * 0.58, 0.35, Math.Max(0.4, hTower - 0.55));
+                // The cable that is drawn is the one that is calculated. Only under the low towers of bridges from before it would hang through the deck.
+                double overSag = Math.Min(sp.MainSag, Math.Max(.4, hTower - .4));
 
                 double mainRad = isGrand
                     ? Math.Max(0.115, (sp.Spec.Cable?.Thickness ?? 0.08) * 1.50)

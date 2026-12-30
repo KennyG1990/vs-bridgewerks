@@ -25,6 +25,8 @@ mods.mkdir(parents=True); shots.mkdir()
 for n in ("atlasphysics", "ropewerks", "bridgewerks"): shutil.copyfile(b.DIST / f"{n}.zip", mods / f"{n}.zip")
 with zipfile.ZipFile(mods / "bridgehands.zip", "w") as f: f.write(hands, hands.name); f.write(src / "modinfo.json", "modinfo.json")
 
+# The scripts of the editor have a module called build as well.
+sys.modules.pop("build"); sys.path[:] = [p for p in sys.path if Path(p or ".").resolve() != Path(__file__).resolve().parent]
 os.environ["VSLIVE_API_PORT"] = os.environ.get("CLIENT_PORT", "47860")
 sys.path.insert(0, str(ROOT / "scripts/harness/hotload8"))
 import test as h

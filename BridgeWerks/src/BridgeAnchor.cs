@@ -84,6 +84,7 @@ namespace BridgeWerks
             var hung = Rigger.Look(sp);
             dsc.AppendLine(Lang.Get("bridgewerks:info-span", Lang.Get("bridgewerks:style-" + style), hung.Span.ToString("0.#"), Rigger.Sag(sp).ToString("0.0")));
             if (sp.Spec.Style != SpanStyle.VBridge) dsc.AppendLine(Lang.Get("bridgewerks:info-deck", sp.Planks.Count(p => p), sp.Stations, Kilos(hung.DeadKg)));
+            if (sp.MainSag > 0) dsc.AppendLine(Lang.Get("bridgewerks:info-main", sp.MainSag.ToString("0.0")));
             string rope = sp.Spec.Cable?.Chain == true ? "chain" : meta.Spliced ? "spliced" : "knotted";
             dsc.AppendLine(Lang.Get("bridgewerks:info-pull-" + rope, Kilos(sp.Tension / Rigger.Gravity), Kilos(hung.Breaks / Rigger.Gravity), Math.Round(sp.Strain * 100).ToString("0")));
             if (sp.State != SpanState.Intact) { dsc.AppendLine(Lang.Get("bridgewerks:info-torn")); return; }
