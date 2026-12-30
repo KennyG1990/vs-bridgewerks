@@ -39,15 +39,22 @@ namespace BridgeWerks
             return (most, (left * a - q * a * a / 2) / Math.Sqrt(lo * hi));
         }
 
-        /// <summary>How deep the main cable of a suspension bridge will hang that is not built yet: from the tower tops down to the shortest hanger, and a third of the span at most. One that hangs tells it itself.</summary>
-        public static double MainSag(double span, double towers) => Math.Max(.4, Math.Min(towers - 1.3, span / 3));
+        /// <summary>
+        /// How deep the main cable of a suspension bridge will hang that is not built yet, from how high its two tower tops stand over the deck: as deep as fits, a short hanger above the deck at its lowest,
+        /// at most a third of the span and at least a tenth of it. One that hangs tells it itself. The same rule as in Atlas Core; the check of the sums compares them.
+        /// </summary>
+        public static double MainSag(double span, double overA, double overB)
+        {
+            double a = Math.Sqrt(Math.Max(0, overA - 1.3)), b = Math.Sqrt(Math.Max(0, overB - 1.3));
+            return Math.Max(Math.Clamp(span * .1, .4, 8), Math.Min((a + b) * (a + b) / 4, span / 3));
+        }
 
-        /// <summary>The hardest pull in one main cable of a suspension bridge, in newtons. Its many hangers keep it in shape, so the sag stays what it is. From towers of different height it pulls harder at the higher one.</summary>
+        /// <summary>The hardest pull in one main cable of a suspension bridge, in newtons. Its many hangers keep it in shape, so the sag stays what it is. From towers of different height it pulls harder at the higher one. A heavy load near a tall tower hangs on a single hanger, and that is a rope of the same kind.</summary>
         public static double Slung(Hung b, double sag, double loadKg, double at = .5, double towerRise = 0)
         {
             double s = Math.Max(.5, b.Span), slope = towerRise / s, q = b.DeadKg * Gravity / b.Ropes, p = loadKg * Gravity / b.Ropes, a = Math.Clamp(at, .02, .98), longer = Math.Sqrt(1 + slope * slope);
             double level = (q * s / 8 + p * s * Math.Min(a, 1 - a) / 2) * longer / sag, left = q / 2 + p * (1 - a) - level * slope, right = q / 2 + p * a + level * slope;
-            return Math.Sqrt(level * level + Math.Max(left * left, right * right));
+            return Math.Max(p + q * .95 / s, Math.Sqrt(level * level + Math.Max(left * left, right * right)));
         }
 
         /// <summary>How many kilograms more it bears, on the middle line of the deck, wherever along the bridge they stand. Nothing if the deck alone is too much.</summary>

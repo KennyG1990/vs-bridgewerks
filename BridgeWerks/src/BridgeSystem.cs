@@ -148,10 +148,11 @@ namespace BridgeWerks
             return RopeEnd.ToWorld(new Vec3d(pos.X + off.X, pos.InternalY + off.Y, pos.Z + off.Z), pos.Copy());
         }
 
-        /// <summary>Finds a nearby sibling anchor post/eyebolt (1-4 blocks away) for custom bridge widths up to 4.0 blocks wide.</summary>
-        BlockPos FindSiblingAnchor(BlockPos pos)
+        /// <summary>The second post of a bank: the nearest one 1 to 4 blocks beside the first at the same height. A post of somebody who does not let this player build there is none.</summary>
+        BlockPos FindSiblingAnchor(IServerPlayer by, BlockPos pos) => SiblingOf(sapi.World.BlockAccessor, pos, p => p.dimension != 0 || sapi.World.Claims.TestAccess(by, p, EnumBlockAccessFlags.Use) == EnumWorldAccessResponse.Granted);
+
+        internal static BlockPos SiblingOf(IBlockAccessor ba, BlockPos pos, System.Func<BlockPos, bool> may = null)
         {
-            var ba = sapi.World.BlockAccessor;
             BlockPos best = null;
             double bestDist = double.MaxValue;
             var probe = new BlockPos(pos.dimension);
@@ -160,9 +161,9 @@ namespace BridgeWerks
                 {
                     if (dx == 0 && dz == 0) continue;
                     double d = Math.Sqrt(dx * dx + dz * dz);
-                    if (d < 0.9 || d > 4.2) continue;
+                    if (d < 0.9 || d > 4.2 || d >= bestDist) continue;
                     probe.Set(pos.X + dx, pos.Y, pos.Z + dz);
-                    if (ba.GetBlock(probe) is BlockAnchor && d < bestDist)
+                    if (ba.GetBlock(probe) is BlockAnchor && may?.Invoke(probe) != false)
                     {
                         bestDist = d;
                         best = probe.Copy();
@@ -414,7 +415,7 @@ namespace BridgeWerks
             if (!activeStringing.TryGetValue(by.PlayerUID, out var sess))
             {
                 // Start stringing from Anchor A
-                var sibA = FindSiblingAnchor(sel.Position);
+                var sibA = FindSiblingAnchor(by, sel.Position);
                 var endA = AnchorEnd(sel.Position);
                 var worldA = WorldOf(endA);
                 if (worldA == null) return false;
@@ -517,7 +518,7 @@ namespace BridgeWerks
             }
 
             // Compute left & right anchors across width (up to 4.0 blocks wide!)
-            var sibB = FindSiblingAnchor(sel.Position);
+            var sibB = FindSiblingAnchor(by, sel.Position);
             ComputePairedEnds(sess.AnchorA, sess.PairedA, sel.Position, sibB, worldA2, worldB, sess.Width,
                 out var aL, out var aR, out var bL, out var bR, out double actualWidth);
 
@@ -919,6 +920,7 @@ namespace BridgeWerks
         {
             double taken = TakenFrom(span); var meta = DeckOf(by, span, at); bool single = span.Spec.Style == SpanStyle.VBridge;
             var deck = single ? new List<DeckLot>() : Enumerable.Range(0, span.Stations).Select(i => meta.LotAt(i, span.Planks)).Where(l => l != null).ToList();
+            int hooks = new[] { span.LeftRopeId, span.RightRopeId }.Select(Atlas.GetRope).Sum(r => (HookOps.HasHook(r, false) ? 1 : 0) + (HookOps.HasHook(r, true) ? 1 : 0));
             Atlas.RemoveSpan(span.Id); watched.Remove(span.Id); lastCreakMs.Remove(span.Id);
             if (by?.WorldData.CurrentGameMode == EnumGameMode.Creative) return;
 
@@ -928,6 +930,7 @@ namespace BridgeWerks
             GiveBackCoil(by, meta.CoilCode, piece, meta.CoilStrands, meta.Spliced, at);
             GiveBackCoil(by, meta.CoilCode, rope - piece, meta.CoilStrands, meta.Spliced, at);
             foreach (var kind in deck.GroupBy(l => l.Item)) GiveBackItem(by, kind.Key, kind.Sum(l => Math.Max(1, l.Per)), at);
+            HookOps.GiveHooks(sapi.World, Atlas, by, hooks, at);
             while (meta.Lanterns is { Count: > 0 } && meta.TakeLamp(meta.Lanterns[0]) is { } lamp) GiveBackLantern(by, lamp, at);
         }
 
@@ -964,7 +967,7 @@ namespace BridgeWerks
             }
 
             var at = WorldOf(span.ALeft) ?? by.Entity.Pos.XYZ;
-            TakeDown(by, span, at);
+            TakeDown(by, span, by.Entity.Pos.XYZ);       // what does not fit into the bag lies where they stand, not across the gorge
             Sound("effect/ropestretch", at);
             Tell(by, "dismantled");
             return true;
