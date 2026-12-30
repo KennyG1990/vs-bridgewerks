@@ -1,0 +1,1 @@
+{ "type": "code", "modid": "bridgehands", "name": "Bridge Hands", "version": "0.1.0", "description": "Plays BridgeWerks with keys and mouse. For testing only, never part of a release.", "authors": ["Moshine"], "side": "Universal", "requiredOnClient": true, "dependencies": { "game": "1.22.8", "atlasphysics": "", "ropewerks": "", "bridgewerks": "" } }
