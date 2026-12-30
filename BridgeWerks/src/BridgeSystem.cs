@@ -185,6 +185,8 @@ namespace BridgeWerks
             return saddleWorld != null;
         }
 
+        double WidthOf(Vec3d post, BlockPos beside) => beside != null && WorldOf(AnchorEnd(beside)) is { } other ? GameMath.Clamp(post.DistanceTo(other), 0.9, 4.0) : 1.4;
+
         /// <summary>The highest saddle 2 to 64 blocks above a post, in its own column first and then one block beside it.</summary>
         internal static BlockPos SaddleOver(IBlockAccessor ba, BlockPos post)
         {
@@ -363,14 +365,51 @@ namespace BridgeWerks
         static bool TiedTo(RopeEnd e, BlockPos pos, IAtlasPhysicsApi atlas) => e?.Cell != null &&
             (e.Tie == RopeTie.World && e.Cell.Equals(pos) || e.Tie == RopeTie.Body && atlas.TryFindAboard(pos, out var b, out var c) && e.BodyId == b.Id && e.Cell.Equals(c));
 
-        /// <summary>The first cable of a bridge that waits for its second one, at this post.</summary>
-        IRope FirstCableAt(BlockPos post) => Atlas.Ropes.FirstOrDefault(r => HookOps.HasToken(r.Note, FirstCable) && (TiedTo(r.A, post, Atlas) || TiedTo(r.B, post, Atlas)));
+        static bool OnPost(RopeEnd e, IAtlasPhysicsApi atlas, IWorldAccessor world) => e?.Cell is { } c && e.Tie switch
+        {
+            RopeTie.World => world.BlockAccessor.GetBlock(c),
+            RopeTie.Body when atlas.GetBody(e.BodyId)?.GetBlockCode(c.X, c.Y, c.Z) is { } code => world.GetBlock(new AssetLocation(code)),
+            _ => null
+        } is BlockAnchor;
 
-        /// <summary>The first cable between two banks with one or two posts each. It does not matter which of the posts the second one is strung over.</summary>
-        IRope FirstCableBetween(BlockPos a, BlockPos a2, BlockPos b, BlockPos b2)
+        /// <summary>
+        /// The ropes that run from this post to another one and are no bridge yet: a first cable, and every rope that somebody tied between two posts with RopeWerks, no matter how it got across.
+        /// One that runs on a winch or through a pulley, or that only a grapnel holds, is none.
+        /// </summary>
+        internal static IEnumerable<IRope> RopesAt(IAtlasPhysicsApi atlas, IWorldAccessor world, BlockPos post)
+        {
+            if (atlas == null || post == null) yield break;
+            foreach (var r in atlas.Ropes)
+            {
+                if (!TiedTo(r.A, post, atlas) && !TiedTo(r.B, post, atlas)) continue;
+                if (r.Spec is not { Straight: false, Grip: RopeGrip.Rope } || r.Guides is { Count: > 0 } || RopeSystem.OnWinch(r) || HookOps.HasToken(r.Note, "grapnelA") || HookOps.HasToken(r.Note, "grapnelB")) continue;
+                if (OnPost(r.A, atlas, world) && OnPost(r.B, atlas, world) && !atlas.Spans.Any(s => s.LeftRopeId == r.Id || s.RightRopeId == r.Id)) yield return r;
+            }
+        }
+
+        /// <summary>The first cable of a bridge that waits for its second one, at this post.</summary>
+        IRope FirstCableAt(BlockPos post) => Atlas.Ropes.FirstOrDefault(r => HookOps.HasToken(r.Note, FirstCable) && (TiedTo(r.A, post, Atlas) || TiedTo(r.B, post, Atlas))) ?? RopesAt(Atlas, sapi.World, post).FirstOrDefault();
+
+        /// <summary>The ropes between two banks with one or two posts each. It does not matter which of the posts they are tied to.</summary>
+        List<IRope> RopesBetween(BlockPos a, BlockPos a2, BlockPos b, BlockPos b2)
         {
             bool On(RopeEnd e, BlockPos p, BlockPos q) => TiedTo(e, p, Atlas) || q != null && TiedTo(e, q, Atlas);
-            return Atlas.Ropes.FirstOrDefault(r => HookOps.HasToken(r.Note, FirstCable) && (On(r.A, a, a2) && On(r.B, b, b2) || On(r.A, b, b2) && On(r.B, a, a2)));
+            return RopesAt(Atlas, sapi.World, a).Concat(RopesAt(Atlas, sapi.World, a2)).Where(r => On(r.A, a, a2) && On(r.B, b, b2) || On(r.A, b, b2) && On(r.B, a, a2)).DistinctBy(r => r.Id).ToList();
+        }
+
+        /// <summary>Two ropes carry one bridge when they are of the same kind, equally thick and made fast in the same way.</summary>
+        bool Alike(IRope r, ItemCoil coil, int strands, bool spliced) => CoilOf(r) is { } was && was == coil && was.StrandsOf(r) == strands && IsSpliced(r) == spliced;
+
+        /// <summary>Somebody climbs on it, so it has to stay where it is.</summary>
+        bool InUse(IServerPlayer by, IRope r)
+        {
+            foreach (var p in sapi.World.AllOnlinePlayers)
+            {
+                if (p?.Entity is not { } e || !Atlas.IsOnRope(e.EntityId)) continue;
+                var at = Atlas.PosInWorld(e).XYZ; double y = Math.Max(1, e.LocalEyePos.Y);
+                for (double s = 0; s <= r.Length; s += .5) { var q = r.PointAt(s); if (at.HorizontalSquareDistanceTo(q.X, q.Z) < 1 && q.Y > at.Y - .5 && q.Y < at.Y + y + 1) { Err(by, "in-use"); return true; } }
+            }
+            return false;
         }
 
         /// <summary>Whoever works on a bridge has to be allowed to at both of its ends.</summary>
@@ -426,7 +465,7 @@ namespace BridgeWerks
                 {
                     endAR = AnchorEnd(sibA);
                     var wSib = WorldOf(endAR);
-                    if (wSib != null) width = GameMath.Clamp(worldA.DistanceTo(wSib), 0.9, 4.0);
+                    if (wSib != null) width = WidthOf(worldA, sibA);
                 }
 
                 sess = new StringingSession
@@ -469,7 +508,7 @@ namespace BridgeWerks
             if (chord < 2.0) { Err(by, "too-close"); return true; }
 
             // Dynamic procedural cable length (no arbitrary cap!): natural ~6% initial sag (auto-splices matching coils across inventory!)
-            double neededOne = Math.Round(chord * 1.06 + 0.15, 1);
+            double neededOne = CableFor(chord);
             if (by.WorldData.CurrentGameMode != EnumGameMode.Creative && totalCoilLen + 0.05 < neededOne)
             {
                 Err(by, "too-short", totalCoilLen.ToString("0.#"), neededOne.ToString("0.#"));
@@ -518,18 +557,75 @@ namespace BridgeWerks
                 return true;
             }
 
-            // Compute left & right anchors across width (up to 4.0 blocks wide!)
             var sibB = FindSiblingAnchor(by, sel.Position);
-            ComputePairedEnds(sess.AnchorA, sess.PairedA, sel.Position, sibB, worldA2, worldB, sess.Width,
+            var lay = LayOut(sess.AnchorA, sess.PairedA, sel.Position, sibB, worldA2, worldB, sess.Width);
+
+            // A first cable already hangs here, strung before or tied by hand, and this is the second. A thinner rope that only helped somebody across may stay.
+            var hang = RopesBetween(sess.AnchorA, sess.PairedA, sel.Position, sibB);
+            if ((hang.FirstOrDefault(r => Alike(r, coil, strands, spliced)) ?? hang.FirstOrDefault(r => HookOps.HasToken(r.Note, FirstCable))) is { } first)
+            {
+                if (!Alike(first, coil, strands, spliced))
+                {
+                    var was = CoilOf(first);
+                    Err(by, "other-rope", was == null ? first.Spec.Kind : was.GetHeldItemName(was.Roll(first.Full, was.StrandsOf(first), IsSpliced(first))));
+                    return true;
+                }
+                if (!MayUse(by, first.A, first.B) || InUse(by, first)) return true;
+                Join(by, slot, coil, neededOne, strands, spliced, cable, lay, neededOne, first);
+                return true;
+            }
+
+            // If inventory has enough spliced matching coil length for BOTH twin cables, string both in one smooth gesture!
+            double neededTwin = Math.Round(neededOne * 2.0, 1);
+            if (by.WorldData.CurrentGameMode == EnumGameMode.Creative || totalCoilLen + 0.05 >= neededTwin)
+            {
+                CreateDeckSpan(by, slot, coil, neededTwin, neededOne, strands, spliced, cable, lay);
+                return true;
+            }
+
+            // Otherwise string the 1st cable. It is an ordinary rope until the second one hangs beside it.
+            double fast = AtItsEnds(spec.Chain, spliced); lay.AL.KnotFactor = fast; lay.BL.KnotFactor = fast;
+            if (Atlas.AddRope(spec, lay.AL, lay.BL, neededOne, neededOne) is not { } rope) return true;
+            rope.Note = spliced ? HookOps.AddToken(HookOps.AddToken(FirstCable, HookOps.SpliceAToken), HookOps.SpliceBToken) : FirstCable;
+            ConsumeMatchingCoils(by, slot, coil, neededOne, strands, spliced);
+            Sound("effect/ropestretch", worldB);
+            Tell(by, "first-cable-strung", neededOne.ToString("0.#"));
+            return true;
+        }
+
+        /// <summary>Where a bridge between two banks runs: the four ends of its deck, the tops of its towers and the stays behind them.</summary>
+        sealed class Lay
+        {
+            public RopeEnd AL, AR, BL, BR;
+            public double Width, Length, Chord;
+            public bool Stepped, Grand;
+            public string Paint;
+            public List<Vec3d> Towers, Backstays;
+        }
+
+        /// <summary>One cable of a rope bridge, with the sag that it begins with.</summary>
+        static double CableFor(double chord) => Math.Round(chord * 1.06 + 0.15, 1);
+
+        Lay LayOut(BlockPos a, BlockPos a2, BlockPos b, BlockPos b2, Vec3d worldA, Vec3d worldB, double defaultWidth)
+        {
+            double chord = worldA.DistanceTo(worldB);
+
+            // Determine elevation slope (for stepped cleated cliff bridges)
+            double dy = Math.Abs(worldB.Y - worldA.Y);
+            double horiz = Math.Max(0.1, Math.Sqrt((worldB.X - worldA.X) * (worldB.X - worldA.X) + (worldB.Z - worldA.Z) * (worldB.Z - worldA.Z)));
+            bool stepped = dy / horiz > 0.28;
+
+            // Compute left & right anchors across width (up to 4.0 blocks wide!)
+            ComputePairedEnds(a, a2, b, b2, worldA, worldB, defaultWidth,
                 out var aL, out var aR, out var bL, out var bR, out double actualWidth);
 
             // Detect overhead Suspension / Grand Cable Saddles above Anchor A & Anchor B (up to 64 blocks high!)
             var wAL = WorldOf(aL); var wAR = WorldOf(aR);
             var wBL = WorldOf(bL); var wBR = WorldOf(bR);
-            BlockPos posAL = aL.Cell ?? sess.AnchorA;
-            BlockPos posAR = aR.Cell ?? sess.PairedA ?? sess.AnchorA;
-            BlockPos posBL = bL.Cell ?? sel.Position;
-            BlockPos posBR = bR.Cell ?? sibB ?? sel.Position;
+            BlockPos posAL = aL.Cell ?? a;
+            BlockPos posAR = aR.Cell ?? a2 ?? a;
+            BlockPos posBL = bL.Cell ?? b;
+            BlockPos posBR = bR.Cell ?? b2 ?? b;
 
             bool hasAL = TryFindOverheadSaddle(posAL, out var tAL, out bool gAL, out var pAL);
             bool hasAR = TryFindOverheadSaddle(posAR, out var tAR, out bool gAR, out var pAR);
@@ -614,45 +710,43 @@ namespace BridgeWerks
             // Grand suspension spans hang razor-flat (~0.8% slack) under overhead cables + stiffening truss; standard suspension ~1.5%; catenary ~6%.
             double deckSpanLen = towers is { Count: >= 4 }
                 ? (isGrand ? Math.Round(chord * 1.008 + 0.06, 2) : Math.Round(chord * 1.015 + 0.08, 1))
-                : neededOne;
-
-            // A first cable already hangs here, and this is the second
-            if (FirstCableBetween(sess.AnchorA, sess.PairedA, sel.Position, sibB) is { } first)
-            {
-                var was = CoilOf(first);
-                if (was != coil || was.StrandsOf(first) != strands || IsSpliced(first) != spliced)
-                {
-                    Err(by, "other-rope", was == null ? first.Spec.Kind : was.GetHeldItemName(was.Roll(first.Full, was.StrandsOf(first), IsSpliced(first))));
-                    return true;
-                }
-                if (!MayUse(by, first.A, first.B)) return true;
-                double had = first.Full; TakeUp(by, first);
-                CreateDeckSpan(by, slot, coil, neededOne, (had + neededOne) / 2, strands, spliced, cable, aL, aR, bL, bR, deckSpanLen, actualWidth, stepped, towers, backstays, isGrand, paint);
-                return true;
-            }
-
-            // If inventory has enough spliced matching coil length for BOTH twin cables, string both in one smooth gesture!
-            double neededTwin = Math.Round(neededOne * 2.0, 1);
-            if (by.WorldData.CurrentGameMode == EnumGameMode.Creative || totalCoilLen + 0.05 >= neededTwin)
-            {
-                CreateDeckSpan(by, slot, coil, neededTwin, neededOne, strands, spliced, cable, aL, aR, bL, bR, deckSpanLen, actualWidth, stepped, towers, backstays, isGrand, paint);
-                return true;
-            }
-
-            // Otherwise string the 1st cable. It is an ordinary rope until the second one hangs beside it.
-            double fast = AtItsEnds(spec.Chain, spliced); aL.KnotFactor = fast; bL.KnotFactor = fast;
-            if (Atlas.AddRope(spec, aL, bL, neededOne, neededOne) is not { } rope) return true;
-            rope.Note = spliced ? HookOps.AddToken(HookOps.AddToken(FirstCable, HookOps.SpliceAToken), HookOps.SpliceBToken) : FirstCable;
-            ConsumeMatchingCoils(by, slot, coil, neededOne, strands, spliced);
-            Sound("effect/ropestretch", worldB);
-            Tell(by, "first-cable-strung", neededOne.ToString("0.#"));
-            return true;
+                : CableFor(chord);
+            return new Lay { AL = aL, AR = aR, BL = bL, BR = bR, Width = actualWidth, Length = deckSpanLen, Chord = chord, Stepped = stepped, Grand = isGrand, Paint = paint, Towers = towers, Backstays = backstays };
         }
 
-        void CreateDeckSpan(IServerPlayer by, ItemSlot slot, ItemCoil coil, double consumeBlocks, double blocksPerSide, int strands, bool spliced, RopeSpec cableSpec,
-            RopeEnd aL, RopeEnd aR, RopeEnd bL, RopeEnd bR, double spanLength, double width, bool stepped,
-            List<Vec3d> towers, List<Vec3d> backstays, bool isGrand, string paint)
+        /// <summary>Makes a bridge of ropes that hang there already, and of what comes from the bag. What is left over of them comes back at once.</summary>
+        ISpan Join(IServerPlayer by, ItemSlot slot, ItemCoil coil, double fromBag, int strands, bool spliced, RopeSpec cable, Lay lay, double needed, params IRope[] hang)
         {
+            double all = hang.Sum(r => r.Full) + fromBag, over = Math.Round(all - 2 * needed, 1); if (over < .5) over = 0;
+            double side = (all - over) / 2;
+            // With less rope than usual it hangs flatter.
+            lay.Length = Math.Min(lay.Length, Math.Max(Math.Round(lay.Chord * 1.005, 2), Math.Round(side, 2)));
+            if (CreateDeckSpan(by, slot, coil, fromBag, side, strands, spliced, cable, lay) is not { } span) return null;
+            foreach (var r in hang) TakeUp(by, r);
+            if (over > 0 && by.WorldData.CurrentGameMode != EnumGameMode.Creative) GiveBackCoil(by, coil.Code.ToString(), over, strands, spliced, by.Entity.Pos.XYZ);
+            return span;
+        }
+
+        /// <summary>Two ropes of one kind that somebody tied between the posts of two banks are all that a bridge hangs on. The first board makes one of them.</summary>
+        ISpan FromTwoRopes(IServerPlayer by, BlockPos post)
+        {
+            var post2 = FindSiblingAnchor(by, post);
+            foreach (var one in RopesAt(Atlas, sapi.World, post).ToList())
+            {
+                var end = TiedTo(one.A, post, Atlas) ? one.B : one.A; var far = end.Tie == RopeTie.Body ? Atlas.LivePos(end.BodyId, end.Cell.X, end.Cell.Y, end.Cell.Z) : end.Cell;
+                if (far == null || CoilOf(one) is not { } coil || WorldOf(AnchorEnd(post)) is not { } here || WorldOf(AnchorEnd(far)) is not { } there || here.DistanceTo(there) < 2) continue;
+                int strands = coil.StrandsOf(one); bool spliced = IsSpliced(one); var far2 = FindSiblingAnchor(by, far);
+                if (RopesBetween(post, post2, far, far2).FirstOrDefault(r => r.Id != one.Id && Alike(r, coil, strands, spliced)) is not { } two) continue;
+                if (!MayUse(by, one.A, one.B, two.A, two.B) || InUse(by, one) || InUse(by, two)) return null;
+                var lay = LayOut(post, post2, far, far2, here, there, WidthOf(here, post2));
+                return Join(by, null, coil, 0, strands, spliced, MadeFast(coil.SpecOf(coil.Roll(one.Full, strands)), spliced), lay, CableFor(lay.Chord), one, two);
+            }
+            return null;
+        }
+
+        ISpan CreateDeckSpan(IServerPlayer by, ItemSlot slot, ItemCoil coil, double consumeBlocks, double blocksPerSide, int strands, bool spliced, RopeSpec cableSpec, Lay lay)
+        {
+            var (towers, backstays, isGrand, width) = (lay.Towers, lay.Backstays, lay.Grand, lay.Width);
             bool isSuspension = towers is { Count: >= 4 };
             var spanSpec = new SpanSpec
             {
@@ -660,17 +754,17 @@ namespace BridgeWerks
                 Style = isSuspension ? SpanStyle.Suspension : SpanStyle.Deck,
                 Width = width,
                 SlatKgPerBlock = 18.0 * (width / 1.4),
-                MaxSlopeCos = stepped ? 0.55 : 0.68,
+                MaxSlopeCos = lay.Stepped ? 0.55 : 0.68,
                 HasHandrails = true,
                 HandrailHeight = isGrand ? 1.15 : 1.05,
                 Cable = cableSpec
             };
 
             // Start unplanked so the player can tune sag first, then lay planks/stone/grate by hand OR feed from either anchor!
-            int stations = Math.Max(3, (int)Math.Ceiling(spanLength / 0.95));
+            int stations = Math.Max(3, (int)Math.Ceiling(lay.Length / 0.95));
             var emptyPlanks = new bool[stations];
-            var sp = Atlas.AddSpan(spanSpec, aL, aR, bL, bR, spanLength, emptyPlanks, towers);
-            if (sp == null) return;
+            var sp = Atlas.AddSpan(spanSpec, lay.AL, lay.AR, lay.BL, lay.BR, lay.Length, emptyPlanks, towers);
+            if (sp == null) return null;
             TakenFrom(sp);              // from the first moment on, or a cable that is coiled up at once would be paid for twice
 
             var meta = new SpanMeta
@@ -682,22 +776,23 @@ namespace BridgeWerks
                 CoilStrands = strands,
                 CoilBlocksPerSide = blocksPerSide,
                 Spliced = spliced,
-                Stepped = stepped,
+                Stepped = lay.Stepped,
                 ItemsPerSlat = width > 2.6 ? 3 : (width > 1.2 ? 2 : 1),
                 Towers = towers?.SelectMany(t => new[] { t.X, t.Y, t.Z }).ToArray(),
                 Backstays = backstays?.SelectMany(b => new[] { b.X, b.Y, b.Z }).ToArray(),
-                Paint = isSuspension ? (paint ?? "iron") : null,
+                Paint = isSuspension ? (lay.Paint ?? "iron") : null,
                 Truss = isSuspension && isGrand
             };
             sp.Note = meta.Pack();
 
             ConsumeMatchingCoils(by, slot, coil, consumeBlocks, strands, spliced);
-            var endPos = WorldOf(bL) ?? by.Entity.Pos.XYZ;
+            var endPos = WorldOf(lay.BL) ?? by.Entity.Pos.XYZ;
             Sound("effect/ropestretch", endPos);
             string msgKey = isSuspension
                 ? (backstays != null ? "grand-suspension-created" : "suspension-created")
                 : "deck-created";
-            Tell(by, msgKey, spanLength.ToString("0.#"), width.ToString("0.#"));
+            Tell(by, msgKey, lay.Length.ToString("0.#"), width.ToString("0.#"));
+            return sp;
         }
 
         void ComputePairedEnds(BlockPos posA, BlockPos sibA, BlockPos posB, BlockPos sibB, Vec3d wA, Vec3d wB, double defaultWidth,
@@ -733,13 +828,12 @@ namespace BridgeWerks
         public bool OnAnchorFeedDeck(IServerPlayer by, ItemSlot slot, BlockSelection sel)
         {
             if (Atlas == null || !DeckMaterial.TryMatch(slot?.Itemstack, out var mat)) return false;
-            var span = FindSpansAt(Atlas, sel.Position).FirstOrDefault(s => s.Spec.Style != SpanStyle.VBridge && s.State == SpanState.Intact);
+            var span = FindSpansAt(Atlas, sel.Position).FirstOrDefault(s => s.Spec.Style != SpanStyle.VBridge && s.State == SpanState.Intact) ?? FromTwoRopes(by, sel.Position);
             if (span == null) return false;
             if (!MayUse(by, span)) return true;
 
             // Decide whether this anchor is end A (fill 0..N-1) or end B (fill N-1..0)
-            bool fromA = (span.ALeft.Cell != null && span.ALeft.Cell.Equals(sel.Position)) ||
-                         (span.ARight.Cell != null && span.ARight.Cell.Equals(sel.Position));
+            bool fromA = TiedTo(span.ALeft, sel.Position, Atlas) || TiedTo(span.ARight, sel.Position, Atlas);
             int nextIdx = -1;
             if (fromA)
             {
@@ -934,10 +1028,10 @@ namespace BridgeWerks
             // Cancel pending first cable if any
             if (FirstCableAt(sel.Position) is { } first)
             {
-                if (!MayUse(by, first.A, first.B)) return true;
+                if (!MayUse(by, first.A, first.B) || InUse(by, first)) return true;
                 TakeUp(by, first);
                 if (CoilOf(first) is { } kind && by.WorldData.CurrentGameMode != EnumGameMode.Creative) GiveBackCoil(by, first.Spec.Kind, first.Full, kind.StrandsOf(first), IsSpliced(first), by.Entity.Pos.XYZ);
-                Tell(by, "dismantled");
+                Tell(by, "cancelled");
                 return true;
             }
 

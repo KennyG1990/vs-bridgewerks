@@ -194,6 +194,7 @@ namespace BridgeWerks
             if (bsel?.Position is { } bp && capi.World.BlockAccessor.GetBlock(bp) is BlockAnchor)
             {
                 bool hasFreeCoil = stack?.Collectible is ItemCoil && ItemCoil.RopeOf(stack) == null;
+                if (hasFreeCoil && sneak) return;           // tied like to any other block, that is for RopeWerks
                 if (hasFreeCoil)
                 {
                     e.Handled = true;
@@ -207,7 +208,8 @@ namespace BridgeWerks
                     net.SendPacket(new BridgeActPacket { What = BridgeAct.AnchorFeed, Bx = bp.X, By = bp.InternalY, Bz = bp.Z });
                     return;
                 }
-                if (stack == null)
+                // Where no bridge hangs, an empty hand is for the rope that is tied here: take hold of it and climb across.
+                if (stack == null && (BridgeSystem.FindSpansAt(atlas, bp).Any() || ctrl && BridgeSystem.RopesAt(atlas, capi.World, bp).Any()))
                 {
                     e.Handled = true;
                     net.SendPacket(new BridgeActPacket
