@@ -64,7 +64,7 @@ namespace BridgeRobot
 
         sealed class Somebody
         {
-            public string Name; public IServerPlayer Player; public EntityPlayer Body; public InventoryGeneric Bar; public readonly List<string> Told = new();
+            public string Name; public int Slots = 999; public IServerPlayer Player; public EntityPlayer Body; public InventoryGeneric Bar; public readonly List<string> Told = new();
             public ItemSlot Hand => Bar[0];
             public string Last => Told.Count == 0 ? "" : Told[^1];
         }
@@ -77,8 +77,15 @@ namespace BridgeRobot
                 ("GetOwnInventory", a => (string)a[0] == GlobalConstants.hotBarInvClassName ? p.Bar : null),
                 ("TryGiveItemstack", a =>
                 {
-                    var s = p.Bar.FirstOrDefault(x => x.Empty); if (s == null) return false;
-                    s.Itemstack = ((ItemStack)a[0]).Clone(); return true;
+                    // as the game does it: onto the piles that are there, then into free slots, and what does not fit stays in the stack it was given
+                    var st = (ItemStack)a[0]; int had = st.StackSize;
+                    foreach (var x in p.Bar.Where(x => !x.Empty && x.Itemstack.Equals(sapi.World, st, GlobalConstants.IgnoredStackAttributes)).Concat(p.Bar.Where(x => x.Empty).ToArray()).Take(p.Slots))
+                    {
+                        int n = Math.Min(st.StackSize, st.Collectible.MaxStackSize - x.StackSize); if (n <= 0) continue;
+                        if (x.Empty) { x.Itemstack = st.Clone(); x.Itemstack.StackSize = n; } else x.Itemstack.StackSize += n;
+                        st.StackSize -= n;
+                    }
+                    return st.StackSize < had;
                 }));
             var world = Pretend.Of<IWorldPlayerData>(("get_CurrentGameMode", _ => EnumGameMode.Survival), ("get_PickingRange", _ => 4.5f));
             p.Player = new Guest(p, bag, world, Pretend.Of<IPlayerRole>(("get_PrivilegeLevel", _ => 0)));
@@ -150,6 +157,12 @@ namespace BridgeRobot
         void Hold(Somebody p, string start) { var s = p.Bar.FirstOrDefault(x => x.Itemstack?.Collectible.Code.ToString().StartsWith(start) == true); if (s == null) { p.Bar[0].TryFlipWith(p.Bar.First(x => x.Empty)); return; } if (s != p.Bar[0]) (p.Bar[0].Itemstack, s.Itemstack) = (s.Itemstack, p.Bar[0].Itemstack); }
         static BlockSelection At(BlockPos p) => new() { Position = p, Face = BlockFacing.UP, HitPosition = new Vec3d(.5, .8, .5) };
         void Coils(Somebody p, BlockPos at, bool ctrl = false) { Hold(p, "ropewerks:coil"); p.Body.Pos.SetPos(at.X + .5, at.Y, at.Z + 1.5); bridges.OnAnchorCoil(p.Player, p.Hand, At(at), ctrl); }
+        ItemStack Lamp(string material, string lining) { var s = Stack("game:lantern-large-up", 1); s.Attributes.SetString("material", material); s.Attributes.SetString("lining", lining); s.Attributes.SetString("glass", "quartz"); return s; }
+        /// <summary>What a client of RopeWerks sends for Ctrl and a right click at a knot.</summary>
+        void CoilUp(Somebody p, Guid rope) { if (atlas.GetRope(rope) is not { } r) return; var at = r.PointAt(0); p.Body.Pos.SetPos(at.X, at.Y - 1.5, at.Z); var sys = sapi.ModLoader.GetModSystem<RopeSystem>();
+            sys.GetType().GetMethods(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public).First(m => m.GetParameters() is { Length: 2 } a && a[0].ParameterType == typeof(IServerPlayer) && a[1].ParameterType == typeof(RopeDeed)).Invoke(sys, new object[] { p.Player, new RopeDeed { Rope = rope.ToString("N"), What = RopeAct.CoilUp } }); }
+        /// <summary>How much of something lies around a place: pieces, or blocks of rope.</summary>
+        double Lying(BlockPos at, string code) => sapi.World.GetEntitiesAround(at.ToVec3d(), 6, 4, e => e is EntityItem i && i.Itemstack?.Collectible.Code.ToString().StartsWith(code) == true).Cast<EntityItem>().Sum(i => i.Itemstack.Collectible is ItemCoil ? ItemCoil.LengthOf(i.Itemstack) : i.Itemstack.StackSize);
         ISpan SpanAt(BlockPos p) => BridgeSystem.FindSpansAt(atlas, p).FirstOrDefault();
         ISpan String(Somebody p, int lane, int gap, bool ctrl = false, int up = 0) { Coils(p, A(lane)); Coils(p, B(lane, gap, up), ctrl); return SpanAt(A(lane)); }
 
@@ -194,7 +207,7 @@ namespace BridgeRobot
 
         IEnumerable<double> All()
         {
-            foreach (var w in Ground(32)) yield return w;
+            foreach (var w in Ground(36)) yield return w;
             Recipes();
             int id = 900001; Somebody New(params ItemStack[] what) { var p = Person("robot" + id, id++); Fill(p, what); return p; }
 
@@ -260,6 +273,16 @@ namespace BridgeRobot
               for (int i = 0; i < 12; i++) bridges.OnAnchorTune(p.Player, At(A(30)), true); int most = s.Stations, laid = s.Planks.Count(x => x); atlas.SetRopeLength(s.LeftRopeId, s.Length - 1.2, s.Length); atlas.SetRopeLength(s.LeftRopeId, s.Length + 1.2, s.Length + 1.2); for (int i = 0; i < 24; i++) bridges.OnAnchorTune(p.Player, At(A(30)), false); int least = s.Stations;
               bridges.OnAnchorDismantle(p.Player, At(A(30))); Check("letting out and pulling tight makes no planks and loses none", Same(had, Has(p)) && laid == bays && most > bays, $"{bays} bays, let out {most} with {laid} of them laid, tight {least}; before {Line(had)}; after {Line(Has(p))}"); }
 
+            { Posts(32, 10); var p = New(Coil("flax", 40)); var had = Has(p); var s = String(p, 32, 10); for (int i = 0; i < 12; i++) bridges.OnAnchorTune(p.Player, At(A(32)), true); foreach (var side in new[] { s.LeftRopeId, s.RightRopeId }) { CoilUp(p, side); yield return .6; } bool left = atlas.GetSpan(s.Id) != null;
+              if (left) bridges.OnAnchorDismantle(p.Player, At(A(32))); double lies = Lying(A(32), "ropewerks:coil"); var now = Has(p); Check("whoever coils up the cables of a bridge has the rope once", Math.Abs(now.Values.Sum() + lies - 40) < .5, $"before {Line(had)}; after {Line(now)}, and {lies:0.0} blocks of rope at the post"); }
+            { Posts(33, 11); var p = New(Coil("flax", 40), Stack("game:metalplate-iron", 1)); var s = String(p, 33, 11); int bays = s.Stations; Feed(p, A(33), s, "game:metalplate"); double was = s.Length; for (int i = 0; i < 12; i++) { atlas.SetSpanLength(s.Id, was - 1.1); atlas.SetSpanLength(s.Id, was); } yield return .6;
+              bridges.OnAnchorDismantle(p.Player, At(A(33))); Check("one iron plate stays one, however often a cable is hauled in and let out", Has(p).GetValueOrDefault("game:metalplate-iron") == 1, $"{bays} bays; after: {Line(Has(p))}"); }
+            { Posts(34, 10); var p = New(Coil("flax", 40), Stack("game:plank-oak", 24), Lamp("copper", "plain"), Lamp("copper", "plain"), Lamp("copper", "gold")); string Lamps() => string.Join(", ", p.Bar.Where(x => DeckMaterial.IsLantern(x.Itemstack)).SelectMany(x => Enumerable.Repeat(x.Itemstack.Attributes.GetString("material") + "/" + x.Itemstack.Attributes.GetString("lining"), x.StackSize)).OrderBy(x => x));
+              string had = Lamps(); var s = String(p, 34, 10); Feed(p, A(34), s, "game:plank"); foreach (int bay in new[] { 7, 2, 4 }) { var with = p.Bar.First(x => DeckMaterial.IsLantern(x.Itemstack)); if (with != p.Bar[0]) (p.Bar[0].Itemstack, with.Itemstack) = (with.Itemstack, p.Bar[0].Itemstack); Bay(p, s, bay, BridgeAct.ToggleLantern); }
+              bool none = Lamps() == ""; Hold(p, "nothing"); Bay(p, s, 2, BridgeAct.ToggleLantern); string first = Lamps(); bridges.OnAnchorDismantle(p.Player, At(A(34))); Check("every lantern comes back as the one that was hung there", none && first == "copper/plain" && Lamps() == had, $"before {had}; bay 3 gave {first}; after {Lamps()}"); }
+            { Posts(35, 10); var p = New(Coil("flax", 24), Stack("game:plank-oak", 48)); var s = String(p, 35, 10); Feed(p, A(35), s, "game:plank"); Fill(p, Stack("game:plank-oak", 60)); p.Slots = 1; bridges.OnAnchorDismantle(p.Player, At(A(35))); double inBag = Has(p).GetValueOrDefault("game:plank-oak"), lies = Lying(A(35), "game:plank-oak");
+              Check("what does not fit into the bag lies at the post", inBag == 64 && inBag + lies == 60 + 2 * s.Stations, $"60 planks in the bag and {2 * s.Stations} in the bridge, after: {inBag} in the bag and {lies} at the post"); }
+
             // --- lane 31: what the post promises. With a tenth less than that it holds, with a quarter more it breaks
             Posts(31, 10); var p31 = New(Coil("reed", 24), Stack("game:plank-oak", 40)); var s31 = String(p31, 31, 10); Feed(p31, A(31), s31, "game:plank"); double says = Rigger.Limit(s31, SpanMeta.Unpack(s31.Note)); var on31 = Load(s31, says * .9);
             var coil31 = (ItemCoil)sapi.World.GetItem(new AssetLocation("ropewerks:coil-reed"));
@@ -318,7 +341,7 @@ namespace BridgeRobot
         IEnumerable<double> Again()
         {
             var kept = sapi.WorldManager.SaveGame.GetData(Kept) is { } raw ? Encoding.UTF8.GetString(raw).Split('\n') : Array.Empty<string>();
-            foreach (var w in Ground(32)) yield return w; if (kept.Length < 4) { Check("the first run left its bridges", false, $"{kept.Length} lines"); yield break; }
+            foreach (var w in Ground(36)) yield return w; if (kept.Length < 4) { Check("the first run left its bridges", false, $"{kept.Length} lines"); yield break; }
             var o = kept[0].Split(' ').Select(int.Parse).ToArray(); (ox, oy, oz) = (o[0], o[1], o[2]); yield return 3;
             foreach (var (name, line) in new[] { ("a deck of two kinds with a hole, let down", kept[1]), ("a bridge cut on one side", kept[2]), ("the one of thirty blocks", kept[3]) })
             {

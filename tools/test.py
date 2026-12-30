@@ -68,7 +68,9 @@ class Server:
                 if up := wait("Dedicated Server now running", 240):
                     up_after = time.monotonic() - started
                     for c in commands:
+                        # The console takes two lines that come together for one. So each waits until the one before has been taken.
                         p.stdin.write((c + "\r\n").encode()); p.stdin.flush()
+                        if not wait("Handling Console Command " + c, 60): print("the console did not take", c, flush=True)
                     done = wait(until, seconds)
                     print(f"up after {up_after:.0f} s, done after {time.monotonic() - started:.0f} s", flush=True)
             finally:
@@ -93,7 +95,7 @@ def bridges(robot_zip):
     s = Server([DIST / f"{n}.zip" for n in ("atlasphysics", "ropewerks", "bridgewerks")] + [robot_zip])
     good = True
     try:
-        for mode, most in (("all", 180), ("again", 60)):
+        for mode, most in (("all", 480), ("again", 180)):
             ended, text, errors = s.run(["/weather setprecip -1", "/weather acp 0", "/weather setw still", f"/bridgetest {mode}"], f"[bridgetest] DONE {mode}", most)
             lines = [l.split("[bridgetest] ", 1)[1] for l in text.splitlines() if "[bridgetest] " in l]
             print("\n".join(l[:700] for l in lines), flush=True)

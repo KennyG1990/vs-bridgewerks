@@ -43,16 +43,18 @@ static class Sums
             for (double t = 0; t < 5; t += .025) { r.AddRiderLoad(spot, 0, on * t / 5); r.Step(.025, default); } while (r.State == 0 && on < kg * 1.6) { on += kg * .0005; sag = -r.L[(int)Math.Round(spot * r.N)].Y; r.AddRiderLoad(spot, 0, on); r.Step(.025, default); }
             Check($"what it bears, {name}", kg > 0 && on > kg * .97 && on < kg * 1.16, $"{kg:0} kg more in the middle by the sum, {on:0} in the physics; sag there {sag:0.00}, by the sum {Rigger.With(hung, on, spot).Sag:0.00}");
         }
-        // A suspension bridge: the cable over the towers carries the deck by its hangers and keeps its shape. The physics gives it a fixed sag.
-        double slung = 0; string whereOff = "";
-        foreach (var (span, tall) in new[] { (20.0, 4.0), (20, 12), (40, 8), (60, 20) }) foreach (double kg in new[] { 0.0, 300, 2000 })
+        // A suspension bridge: the cable over the towers carries the deck by its hangers and keeps its shape.
+        double slung = 0, guess = 0; string whereOff = "";
+        foreach (var (span, tall, more) in new[] { (20.0, 4.0, 0.0), (20, 12, 0), (40, 8, 0), (60, 20, 0), (40, 10, 8), (60, 24, -12) }) foreach (double kg in new[] { 0.0, 300, 2000 })
         {
             double len = span * 1.015; var r = new Ribbon(2, 1.4, len, .35, 18, 39240, .08);
-            r.Lay(new V3(0, 0, 0), new V3(0, 0, 1.4), new V3(span, 0, 0), new V3(span, 0, 1.4), null, new[] { new V3(0, tall, 0), new V3(0, tall, 1.4), new V3(span, tall, 0), new V3(span, tall, 1.4) });
-            double spot = Joint(r, .5), real = Still(r, kg, spot), sum = Rigger.Slung(new Rigger.Hung(span, 0, len, 2, len * (18 + .7), 39240, .08), Rigger.MainSag(span), kg, spot); var p = Hang(span, span * 1.06, 0, .35, 18, 39240, .08);
-            string what = FormattableString.Invariant($"{span:0} blocks, towers {tall:0}, {kg:0} kg: {real / 9.81:0} kg in the physics, {sum / 9.81:0} by the sum, {Still(p, kg, spot) / 9.81:0} on a plain bridge with 6 % more rope"); if (kg == 2000) Console.WriteLine("     " + what);
+            r.Lay(new V3(0, 0, 0), new V3(0, 0, 1.4), new V3(span, 0, 0), new V3(span, 0, 1.4), null, new[] { new V3(0, tall, 0), new V3(0, tall, 1.4), new V3(span, tall + more, 0), new V3(span, tall + more, 1.4) });
+            double spot = Joint(r, .5), real = Still(r, kg, spot), sum = Rigger.Slung(new Rigger.Hung(span, 0, len, 2, len * (18 + .7), 39240, .08), r.MainSag, kg, spot, more); var p = Hang(span, span * 1.06, 0, .35, 18, 39240, .08);
+            guess = Math.Max(guess, Math.Abs(r.MainSag - Rigger.MainSag(span, tall + more / 2)));
+            string what = FormattableString.Invariant($"{span:0} blocks, towers {tall:0} and {tall + more:0}, {kg:0} kg: {real / 9.81:0} kg in the physics, {sum / 9.81:0} by the sum, {Still(p, kg, spot) / 9.81:0} on a plain bridge with 6 % more rope"); if (kg == 2000) Console.WriteLine("     " + what);
             if (Math.Abs(100 * (sum / real - 1)) > Math.Abs(slung)) { slung = 100 * (sum / real - 1); whereOff = what; }
         }
+        Check("the hint takes the same sag for the main cable as the physics", guess < .01, $"farthest apart {guess:0.000} blocks");
         Check("the pull in the main cable of a suspension bridge", Math.Abs(slung) < 8, $"farthest off {slung:0.0} %, {whereOff}");
         double Mid(double slack) => Rigger.Bears(new Rigger.Hung(20, 0, 20 * slack, 2, 390, 39240, .08));
         Check("more sag bears more", Mid(1.12) > Mid(1.06) && Mid(1.06) > Mid(1.02), $"{Mid(1.02):0}, {Mid(1.06):0}, {Mid(1.12):0} kg with 2, 6 and 12 % more rope than span");
