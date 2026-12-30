@@ -55,7 +55,7 @@ namespace BridgeWerks
         }
     }
 
-    /// <summary>Anchor block entity: displays attached span info (length, deck count, load kg, strain %) in the block info HUD.</summary>
+    /// <summary>Anchor block entity: says what hangs at the post and how much it bears.</summary>
     public sealed class AnchorEntity : BlockEntity
     {
         public override void GetBlockInfo(IPlayer forPlayer, StringBuilder dsc)
@@ -71,24 +71,24 @@ namespace BridgeWerks
                 dsc.AppendLine(Lang.Get("bridgewerks:hint-anchor-string"));
                 return;
             }
-            foreach (var sp in attached)
-            {
-                var meta = SpanMeta.Unpack(sp.Note);
-                int planked = sp.Planks.Count(p => p);
-                string styleName = sp.Spec.Style switch
-                {
-                    SpanStyle.VBridge => "Tibetan V-Bridge",
-                    SpanStyle.Suspension => meta.Truss ? "Grand Suspension Bridge" : "Suspension Bridge",
-                    _ => "Rope Bridge"
-                };
-                dsc.AppendLine(Lang.Get("bridgewerks:hint-span-info",
-                    styleName,
-                    sp.Length.ToString("0.#"),
-                    planked,
-                    sp.Stations,
-                    (sp.Tension / 9.81).ToString("0"),
-                    Math.Round(sp.Strain * 100).ToString("0")));
-            }
+            foreach (var sp in attached) Describe(sp, dsc);
+        }
+
+        internal static string Kilos(double kg) => kg < 1000 ? Lang.Get("bridgewerks:kg", kg.ToString("0")) : Lang.Get("bridgewerks:tonnes", (kg / 1000).ToString("0.0#"));
+
+        /// <summary>What a rigger wants to know: how far, how deep it hangs, what the deck weighs, how hard the ropes pull, and how much it bears.</summary>
+        static void Describe(ISpan sp, StringBuilder dsc)
+        {
+            var meta = SpanMeta.Unpack(sp.Note);
+            string style = sp.Spec.Style switch { SpanStyle.VBridge => "vbridge", SpanStyle.Suspension => meta.Truss ? "grand" : "suspension", _ => "deck" };
+            var hung = Rigger.Look(sp);
+            dsc.AppendLine(Lang.Get("bridgewerks:info-span", Lang.Get("bridgewerks:style-" + style), hung.Span.ToString("0.#"), Rigger.Sag(sp).ToString("0.0")));
+            if (sp.Spec.Style != SpanStyle.VBridge) dsc.AppendLine(Lang.Get("bridgewerks:info-deck", sp.Planks.Count(p => p), sp.Stations, Kilos(hung.DeadKg)));
+            string rope = sp.Spec.Cable?.Chain == true ? "chain" : meta.Spliced ? "spliced" : "knotted";
+            dsc.AppendLine(Lang.Get("bridgewerks:info-pull-" + rope, Kilos(sp.Tension / Rigger.Gravity), Kilos(hung.Breaks / Rigger.Gravity), Math.Round(sp.Strain * 100).ToString("0")));
+            if (sp.State != SpanState.Intact) { dsc.AppendLine(Lang.Get("bridgewerks:info-torn")); return; }
+            double bears = Math.Floor(Rigger.Limit(sp, meta) / 10) * 10;
+            dsc.AppendLine(bears < 10 ? Lang.Get("bridgewerks:info-bears-nothing") : Lang.Get("bridgewerks:info-bears", Kilos(bears)));
         }
     }
 
