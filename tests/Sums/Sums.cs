@@ -72,7 +72,7 @@ static class Sums
         Check("and in the middle hardly more", under > -10, $"at most {-under:0.0} % too little, {whereUnder}");
         // In motion: the same load put down all at once, and run over at 6 blocks a second.
         double least = 9, leastTowers = 9; string whereLeast = "", whereTowers = "";
-        foreach (var (span, slack, breaks, give, rope, plank, tall) in new[] { (10.0, 1.06, 5000.0, .08, .35, 18.0, 0.0), (20, 1.06, 5000, .08, .35, 18, 0), (10, 1.02, 5000, .08, .35, 18, 0), (30, 1.06, 25506, .08, .35, 18, 0), (20, 1.02, 25506, .08, .35, 18, 0), (20, 1.2, 25506, .08, .35, 18, 0), (50, 1.06, 25506, .08, .35, 18, 0), (20, 1.04, 98100, .01, 4, 90, 0), (20, 1.015, 25506, .08, .35, 18, 12), (40, 1.015, 25506, .08, .35, 18, 3) })
+        foreach (var (span, slack, breaks, give, rope, plank, tall) in new[] { (10.0, 1.06, 5000.0, .08, .35, 18.0, 0.0), (20, 1.06, 5000, .08, .35, 18, 0), (10, 1.02, 5000, .08, .35, 18, 0), (30, 1.06, 25506, .08, .35, 18, 0), (20, 1.02, 25506, .08, .35, 18, 0), (20, 1.2, 25506, .08, .35, 18, 0), (50, 1.06, 25506, .08, .35, 18, 0), (10, 1.06, 3240, .05, .35, 40, 0), (20, 1.04, 98100, .01, 4, 90, 0), (20, 1.015, 25506, .08, .35, 18, 12), (40, 1.015, 25506, .08, .35, 18, 3) })
         {
             double len = span * slack, says = 0; Ribbon Laid()
             {
@@ -92,6 +92,28 @@ static class Sums
         }
         Check("a bridge bears in motion what the post says", least >= 1, $"at least {100 * least:0} % of it, {whereLeast}");
         Check("and a suspension bridge too", leastTowers > .97, $"at least {100 * leastTowers:0} % of it, {whereTowers}");
+        // Not finished, crooked, or with towers that are not alike on both sides. Left out here: wind, and hopping in the beat of the bridge.
+        double thin = 9; string whereThin = "";
+        foreach (var (name, span, breaks, plank, laid, aside, back, tallL, tallR) in new (string, double, double, double, Func<int, int, bool>, double, double, double, double)[] {
+            ("leather, stone half way", 40, 12700, 90, (i, n) => i < n / 2, 0, 0, 0, 0), ("leather, stone half way", 20, 6350, 90, (i, n) => i < n / 2, 0, 0, 0, 0), ("flax, stone half way", 40, 25506, 90, (i, n) => i < n / 2, 0, 0, 0, 0), ("flax, every other plank", 20, 25506, 18, (i, n) => i % 2 == 0, 0, 0, 0, 0), ("flax, only the middle", 20, 25506, 90, (i, n) => i > n / 3 && i < 2 * n / 3, 0, 0, 0, 0),
+            ("flax, 1 aside", 20, 25506, 18, (i, n) => true, 1, 0, 0, 0), ("flax, 4 aside", 20, 25506, 18, (i, n) => true, 4, 0, 0, 0), ("flax, one post back", 20, 25506, 18, (i, n) => true, 0, 1, 0, 0), ("reed, 1 aside", 10, 3240, 18, (i, n) => true, 1, 0, 0, 0), ("reed, 3 aside", 10, 3240, 18, (i, n) => true, 3, 0, 0, 0),
+            ("flax, saddles 12 and 4", 40, 25506, 18, (i, n) => true, 0, 0, 12, 4) })
+        {
+            double chord = Math.Sqrt(span * span + aside * aside), len = Math.Max(chord, Math.Sqrt((span + back) * (span + back) + aside * aside)) * (tallL > 0 ? 1.015 : 1.06) + .15, says = 0; bool towers = tallL > 0;
+            Ribbon Laid()
+            {
+                var r = new Ribbon(towers ? 2 : 0, 1.4, len, .35, plank, breaks, .05); var deck = new bool[r.N]; void Wait(double seconds) { for (double t = 0; t < seconds; t += .025) r.Step(.025, default); }
+                r.Lay(new V3(0, 0, 0), new V3(0, 0, 1.4), new V3(span, 0, aside), new V3(span + back, 0, aside + 1.4), deck, towers ? new[] { new V3(0, tallL, 0), new V3(0, tallR, 1.4), new V3(span, tallL, 0), new V3(span, tallR, 1.4) } : null);
+                Wait(3); for (int i = 0; i < r.N; i++) if (laid(i, r.N)) { deck[i] = true; r.SetPlanks(deck); Wait(.3); } Wait(10);
+                double dead = 0; string bays = ""; foreach (bool x in deck) { dead += x ? plank * len / r.N : 0; bays += x ? '1' : '0'; } double flat = towers ? Math.Min(Rigger.MainSag(span, tallL, tallL), Rigger.MainSag(span, tallR, tallR)) : 0;
+                var hung = new Rigger.Hung(Math.Sqrt((span + back / 2) * (span + back / 2) + aside * aside), 0, len, 2, dead + 2 * .35 * len, breaks, .05, bays.Contains('0') ? bays : null, 2 * .35 * len);
+                says = r.State != 0 ? 0 : Rigger.Bears(hung, flat, 0, aside > 0 || back > 0 ? Math.Round(r.Tension / Rigger.With(hung, 0).Pull * 10) / 10 : 1); return r;
+            }
+            string line = ""; foreach (double at in new[] { .5, .25, .8 }) { var r = Laid(); double on = 0, u = Joint(r, at); while (r.State == 0 && on < 20000) { on += breaks / 9.81 / 1500; r.AddRiderLoad(u, 0, on); r.Step(.025, default); } if (says > 0) { line += FormattableString.Invariant($" {on:0} at {at:0.00},"); if (on / says < thin) (thin, whereThin) = (on / says, FormattableString.Invariant($"{name}, {span:0} blocks, at {at:0.00}: {on:0} kg in the physics, {says:0} by the sum")); } }
+            double run = 0; if (says > 0) { double lo = 0, hi = says; for (int i = 0; i < 7; i++) { double m = (lo + hi) / 2; var r = Laid(); for (double u = .02; u < .98 && r.State == 0; u += 6 * .025 / span) { r.AddRiderLoad(u, 0, m); r.Step(.025, default); } if (r.State == 0) lo = m; else hi = m; } run = lo; double part = run / Rigger.Moving(says, towers); if (part < thin) (thin, whereThin) = (part, FormattableString.Invariant($"{name}, {span:0} blocks, running: {run:0} kg in the physics, {Rigger.Moving(says, towers):0} by the sum")); }
+            Console.WriteLine(FormattableString.Invariant($"     {name}, {span:0} blocks: says {says:0} and {Rigger.Moving(says, towers):0}, holds{line} {run:0} running"));
+        }
+        Check("an odd bridge bears what the post says as well", thin > .95, $"at least {100 * thin:0} % of it, {whereThin}");
         double Mid(double slack) => Rigger.Bears(new Rigger.Hung(20, 0, 20 * slack, 2, 390, 39240, .08));
         Check("more sag bears more", Mid(1.12) > Mid(1.06) && Mid(1.06) > Mid(1.02), $"{Mid(1.02):0}, {Mid(1.06):0}, {Mid(1.12):0} kg with 2, 6 and 12 % more rope than span");
         var clock = Stopwatch.StartNew(); for (int i = 0; i < 200; i++) Mid(1.06 + i * 1e-4); Check("it costs nothing to look at a post", clock.Elapsed.TotalMilliseconds / 200 < 2, $"{clock.Elapsed.TotalMilliseconds / 200:0.00} ms for one sum");
