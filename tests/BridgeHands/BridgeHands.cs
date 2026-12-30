@@ -76,7 +76,7 @@ namespace BridgeHands
             api.Event.RegisterGameTickListener(dt =>
             {
                 if (run != null) Centre(); if (run == null || (wait -= dt) > 0) return;
-                try { if (run.MoveNext()) wait = run.Current; else { run = null; Log($"DONE"); } } catch (Exception e) { capi.Logger.Notification("[hands] FAIL exception " + e); run = null; Log($"DONE"); }
+                try { if (run.MoveNext()) wait = run.Current; else { run = null; Log($"DONE"); } } catch (Exception e) { capi.Logger.Notification("[hands] FAIL exception " + e); run = null; LetGo(); Log($"DONE"); }
             }, 10);
             api.Event.InGameError += (_, code, text) => { if (run != null) { told.Add(text ?? code); Log($"the game says: {text ?? code}"); } };
             api.Event.ChatMessage += (_, text, _, _) => { if (run != null && !text.StartsWith("[hands]")) { told.Add(text); Log($"the chat says: {text}"); } };
@@ -86,7 +86,7 @@ namespace BridgeHands
             harmony.Patch(AccessTools.Method("Vintagestory.Client.NoObf.SystemPlayerControl:SendServerPackets"), prefix: new HarmonyMethod(typeof(Hands), nameof(KeysReachThePlayer))); harmony.Patch(AccessTools.PropertyGetter(capi.Input.GetType(), "MouseGrabbed"), postfix: new HarmonyMethod(typeof(Hands), nameof(HoldsTheMouse)));
             api.ChatCommands.Create("hands").WithArgs(api.ChatCommands.Parsers.Word("part")).HandleWith(a =>
             {
-                capi.Settings.Bool["immersiveMouseMode"] = true; capi.Input.MouseWorldInteractAnyway = true; told.Clear();
+                capi.Settings.Bool["immersiveMouseMode"] = true; capi.Input.MouseWorldInteractAnyway = true; told.Clear(); LetGo();
                 run = ((string)a[0] switch { "make" => Make(), "ten" => Ten(), "thirty" => Thirty(), "lead" => Lead(), "snap" => Snap(), "cut" => Cut(), "chain" => ChainCut(), "after" => After(), "down" => Down(), "towers" => Towers(), var x => throw new Exception("no part called " + x) }).GetEnumerator(); wait = 0; return TextCommandResult.Success();
             });
         }
@@ -96,6 +96,12 @@ namespace BridgeHands
         /// <summary>Jumping, sneaking and sprinting only count while the game holds the mouse. Set them just before they are sent, so that the server hears the same.</summary>
         static void KeysReachThePlayer(EntityControls now) { if (me?.run == null || me.Me.MountedOn != null) return; now.Jump = me.held.Contains("jump") && me.Me.PrevFrameCanStandUp; now.Sneak = me.held.Contains("sneak"); now.Sprint = me.held.Contains("sprint"); }
         bool window;
+        /// <summary>Hands off everything: no key is held and the inventory is shut. So a part that breaks off does not spoil the ones after it.</summary>
+        void LetGo()
+        {
+            window = false; foreach (string k in held.ToArray()) Key(k, false); mouse.Invoke(game, new object[] { EnumMouseButton.Right, false });
+            foreach (var g in capi.Gui.OpenedGuis.ToArray()) if (g.GetType().Name == "GuiDialogInventory") g.TryClose();
+        }
         void Centre()
         {
             if (window) return;
@@ -212,7 +218,16 @@ namespace BridgeHands
         // ------------------------------------------------------------ the parts
 
         GuiElementItemSlotGridBase Grid(IInventory of, int slot) => capi.Gui.OpenedGuis.SelectMany(g => g.Composers.Values).SelectMany(c => ((IDictionary<string, GuiElement>)AccessTools.Field(typeof(GuiComposer), "interactiveElements").GetValue(c)).Values).OfType<GuiElementItemSlotGridBase>().FirstOrDefault(g => AccessTools.Field(typeof(GuiElementItemSlotGridBase), "inventory").GetValue(g) == of && g.availableSlots.ContainsKey(slot));
-        IEnumerable<double> Slot(IInventory of, int slot, bool one = false, int times = 1) { for (int i = 0; i < times; i++) { var g = Grid(of, slot) ?? throw new Exception($"slot {slot} of {of.ClassName} is not on the screen"); g.SlotClick(capi, slot, one ? EnumMouseButton.Right : EnumMouseButton.Left, false, false, false); yield return .06; } }
+        IEnumerable<double> Slot(IInventory of, int slot, bool one = false, int times = 1) { for (int i = 0; i < times; i++) { var g = Grid(of, slot) ?? throw new Exception($"slot {slot} of {of.ClassName} is not on the screen"); g.SlotClick(capi, slot, one ? EnumMouseButton.Right : EnumMouseButton.Left, false, false, false); yield return .06; } foreach (var w in Agreed()) yield return w; }
+
+        /// <summary>Waits until the server has the same in the hotbar, in the table and at the mouse as the screen shows. On a busy computer it falls behind the clicks, and then the next one meets something else.</summary>
+        IEnumerable<double> Agreed()
+        {
+            static string In(ItemSlot s) => s?.Itemstack is { } i ? $"{i.StackSize} {i.Collectible.Code.Path}" : "-";
+            static string All(IPlayerInventoryManager m) => string.Join(", ", Enumerable.Range(0, 10).Select(i => In(m.GetHotbarInventory()[i]))) + " | " + string.Join(", ", Enumerable.Range(0, 10).Select(i => In(m.GetOwnInventory("craftinggrid")[i]))) + " | " + In(m.MouseItemSlot);
+            var (mine, theirs) = (capi.World.Player.InventoryManager, Yard.Player.InventoryManager); int same = 0; for (int i = 0; i < 100 && same < 2; i++) { same = All(mine) == All(theirs) ? same + 1 : 0; yield return .04; }
+            if (same < 2) Log($"  the screen shows {All(mine)}, and the server has {All(theirs)}");
+        }
 
         /// <summary>From what grows and what is felled to a bridge in the bag, in the crafting grid.</summary>
         IEnumerable<double> Make()
@@ -226,8 +241,8 @@ namespace BridgeHands
                 for (int n = 0; n < times; n++)
                 {
                     foreach (var (code, slots, each) in lay) { int from = Enumerable.Range(0, 10).FirstOrDefault(i => bar[i].Itemstack?.Collectible.Code.Path.StartsWith(code) == true, -1); if (from < 0) { Check($"there is {code} for {want}", false, $"no"); yield break; } foreach (var w in Slot(bar, from)) yield return w; foreach (int s in slots) foreach (var w in Slot(table, s, true, each)) yield return w; if (!inv.MouseItemSlot.Empty) foreach (var w in Slot(bar, from)) yield return w; }
-                    yield return .25; bool ok = table[9].Itemstack?.Collectible.Code.ToString() == want; if (n == 0) { Check($"the grid offers {want}", ok, $"{table[9].StackSize} {table[9].Itemstack?.Collectible.Code}, laid {string.Join(" ", Enumerable.Range(0, 9).Where(i => !table[i].Empty).Select(i => $"{table[i].StackSize} {table[i].Itemstack.Collectible.Code.Path}"))}"); if (shot++ is 1 or 4) foreach (var w in Shot("m" + shot + "-grid", true)) yield return w; }
-                    if (!ok) { for (int i = 0; i < 9; i++) if (!table[i].Empty) { foreach (var w in Slot(table, i)) yield return w; foreach (var w in Slot(bar, Enumerable.Range(0, 10).First(k => bar[k].Empty))) yield return w; } yield break; }
+                    bool Offered() => table[9].Itemstack?.Collectible.Code.ToString() == want; for (int t = 0; t < 40 && !Offered(); t++) yield return .05; bool ok = Offered(); if (n == 0 || !ok) { Check($"the grid offers {want}{(n == 0 ? "" : $", {n + 1} times")}", ok, $"{table[9].StackSize} {table[9].Itemstack?.Collectible.Code}, laid {string.Join(" ", Enumerable.Range(0, 9).Where(i => !table[i].Empty).Select(i => $"{table[i].StackSize} {table[i].Itemstack.Collectible.Code.Path}"))}"); if (shot++ is 1 or 4) foreach (var w in Shot("m" + shot + "-grid", true)) yield return w; }
+                    if (!ok) { for (int i = 0; i < 9; i++) if (!table[i].Empty) { int free = Enumerable.Range(0, 10).FirstOrDefault(k => bar[k].Empty, -1); if (free < 0) { Log($"  the {table[i].Itemstack.Collectible.Code.Path} stays in the table, nothing is free"); continue; } foreach (var w in Slot(table, i)) yield return w; foreach (var w in Slot(bar, free)) yield return w; } yield break; }
                     foreach (var w in Slot(table, 9)) yield return w; foreach (var w in Slot(bar, to)) yield return w; yield return .15;
                     // what is left in the table, tools above all, goes back
                     for (int i = 0; i < 9; i++) if (!table[i].Empty) { string c = table[i].Itemstack.Collectible.Code.Path; int back = -1; for (int t = 0; t < 20 && back < 0; t++) { back = Enumerable.Range(0, 10).FirstOrDefault(k => k != to && (bar[k].Empty || (bar[k].Itemstack.Collectible.Code.Path == c && bar[k].Itemstack.Collectible.MaxStackSize > 1)), -1); if (back < 0) yield return .1; } if (back < 0) throw new Exception($"no room for {c} in: {string.Join(", ", Enumerable.Range(0, 10).Select(k => bar[k].Itemstack?.Collectible.Code.Path ?? "-"))}"); foreach (var w in Slot(table, i)) yield return w; foreach (var w in Slot(bar, back)) yield return w; }
@@ -238,7 +253,7 @@ namespace BridgeHands
             foreach (var w in Craft("game:firewood", 1, 7, ("axe", new[] { 0 }, 1), ("log", new[] { 3 }, 1))) yield return w;
             foreach (var w in Craft("bridgewerks:anchor-north", 1, 8, ("rope", new[] { 0, 2 }, 1), ("axe", new[] { 1 }, 1), ("firewood", new[] { 3, 5 }, 2), ("log", new[] { 4, 7 }, 1))) yield return w;
             foreach (var w in Craft("game:plank-oak", 2, 9, ("saw", new[] { 0 }, 1), ("log", new[] { 1 }, 1))) yield return w;
-            window = false; foreach (var g in capi.Gui.OpenedGuis.ToArray()) if (g.GetType().Name == "GuiDialogInventory") g.TryClose(); yield return .5;
+            LetGo(); yield return .5;
             Check("reeds, logs, an axe and a saw become posts, rope and planks", Count("bridgewerks:anchor") == 2 && Math.Abs(Rope - 20) < .1 && Count("game:plank") == 24, $"{Count("bridgewerks:anchor")} posts, {Rope:0} blocks of reed rope, {Count("game:plank")} planks, left {Count("game:cattailtops")} reeds and {Count("game:log")} logs");
         }
 
