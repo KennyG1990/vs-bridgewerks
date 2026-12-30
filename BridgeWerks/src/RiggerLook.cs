@@ -30,16 +30,16 @@ namespace BridgeWerks
         /// <summary>Whether a bridge with these four ends is no rectangle, seen from above: one bank a little aside, or one post further back. Then the braces of its deck pull at the ropes.</summary>
         public static bool Askew(Vec3d aL, Vec3d aR, Vec3d bL, Vec3d bR)
         {
-            static double Far(Vec3d p, Vec3d q) => Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Z - q.Z) * (p.Z - q.Z));
             return Math.Abs(Far(aL, bR) - Far(aR, bL)) > .1 || Math.Abs(Far(aL, bL) - Far(aR, bR)) > .1;
         }
+        static double Far(Vec3d p, Vec3d q) => Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Z - q.Z) * (p.Z - q.Z));
         static bool Askew(ISpan s) => s.Spec.Style != SpanStyle.VBridge && s.RightPoints.Count == s.LeftPoints.Count && Askew(s.LeftPoints[0], s.RightPoints[0], s.LeftPoints[^1], s.RightPoints[^1]);
 
-        static readonly Dictionary<Guid, (Hung Of, double MainSag, double Rise, double Harder, double Besides, double Kg)> known = new();
+        static readonly Dictionary<Guid, (Hung Of, double MainSag, double Rise, double Harder, double Besides, double Twist, double Kg)> known = new();
         /// <summary>What it bears in the middle, on top of itself and of what pulls at it right now. Worked out again only when something has changed.</summary>
         public static double Limit(ISpan s, SpanMeta meta)
         {
-            var h = Look(s); h = h with { Span = Math.Round(h.Span, 2), Rise = Math.Round(h.Rise, 2) }; double main = s.MainSag, rise = 0, harder = 1, besides = 0;
+            var h = Look(s); h = h with { Span = Math.Round(h.Span, 2), Rise = Math.Round(h.Rise, 2) }; double main = s.MainSag, rise = 0, harder = 1, besides = 0, twist = 1;
             if (main > 0 && meta.Towers is { Length: >= 12 } t)
             {
                 // Between towers that are not alike on the left and on the right, the flatter cable goes first.
@@ -49,15 +49,16 @@ namespace BridgeWerks
             }
             // What the ropes really pull tells what else is at work. The braces of a crooked deck, or a ship that has drifted off with one end, multiply every load. Wind and people only add to it.
             double calm = main > 0 ? Slung(h, main, 0, .5, rise) : With(h, 0).Pull;
-            if (Askew(s) || main > 0 && new[] { s.ALeft, s.ARight, s.BLeft, s.BRight }.Any(e => e.Tie != RopeTie.World))
+            bool askew = Askew(s); if (askew && main <= 0) twist = Math.Round(Twist(Far(s.LeftPoints[0], s.LeftPoints[^1]), Far(s.RightPoints[0], s.RightPoints[^1]), s.Spec.Width), 2);
+            if (askew || main > 0 && new[] { s.ALeft, s.ARight, s.BLeft, s.BRight }.Any(e => e.Tie != RopeTie.World))
                 harder = Math.Clamp(Math.Round(s.Tension / Math.Max(1, calm) * 10) / 10, 1, 100);
             else if (s.Tension - calm > h.Breaks * .03) besides = Math.Round((s.Tension - calm) / h.Breaks * 50) / 50 * h.Breaks;
             lock (known)
             {
-                if (known.TryGetValue(s.Id, out var k) && (k.Of, k.MainSag, k.Rise, k.Harder, k.Besides) == (h, main, rise, harder, besides)) return k.Kg;
+                if (known.TryGetValue(s.Id, out var k) && (k.Of, k.MainSag, k.Rise, k.Harder, k.Besides, k.Twist) == (h, main, rise, harder, besides, twist)) return k.Kg;
                 if (known.Count > 64) known.Clear();
-                double kg = Bears(h, main, rise, harder, besides);
-                known[s.Id] = (h, main, rise, harder, besides, kg); return kg;
+                double kg = Bears(h, main, rise, harder, besides); if (twist > 1) kg = Math.Min(kg, Bears(h) / twist);
+                known[s.Id] = (h, main, rise, harder, besides, twist, kg); return kg;
             }
         }
     }

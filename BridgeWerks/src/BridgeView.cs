@@ -525,28 +525,29 @@ namespace BridgeWerks
                 var tBL = new Vec3d(tw[6], tw[7], tw[8]) - t.Origin;
                 var tBR = new Vec3d(tw[9], tw[10], tw[11]) - t.Origin;
 
-                double deckMidY = ((lPts[0].Y + lPts[n].Y) * 0.5) - t.Origin.Y;
-                double towerTopY = (tAL.Y + tBL.Y) * 0.5;
-                double hTower = Math.Max(1.0, towerTopY - deckMidY);
-
-                // The cable that is drawn is the one that is calculated. Only under the low towers of bridges from before it would hang through the deck.
-                double overSag = Math.Min(sp.MainSag, Math.Max(.4, hTower - .4));
+                // The cable that is drawn is the one that is calculated. Between low towers it runs down below the deck: beside it on the outside, and there it holds the deck up by struts and not by hangers.
+                double overSag = sp.MainSag;
 
                 double mainRad = isGrand
                     ? Math.Max(0.115, (sp.Spec.Cable?.Thickness ?? 0.08) * 1.50)
                     : Math.Max(0.068, (sp.Spec.Cable?.Thickness ?? 0.08) * 0.92);
                 double hangRad = isGrand ? Math.Max(0.036, mainRad * 0.34) : Math.Max(0.032, mainRad * 0.50);
 
-                Vec3d Over(Vec3d a, Vec3d b, double s) =>
-                    Lerp(a, b, s) - new Vec3d(0, 4.0 * s * (1.0 - s) * overSag, 0);
+                Vec3d Over(Vec3d a, Vec3d b, double s, Vec3d edge, Vec3d other)
+                {
+                    var p = Lerp(a, b, s) - new Vec3d(0, 4.0 * s * (1.0 - s) * overSag, 0); double beside = GameMath.Clamp((0.7 - (p.Y - edge.Y + t.Origin.Y)) / 0.7, 0, 1) * (mainRad + 0.12);
+                    var away = edge - other; away.Y = 0; double far = away.Length(); return beside <= 0 || far < 1e-4 ? p : p + away * (beside / far);
+                }
+                var strutSkin = isGrand ? metalSkin : Skin("game:block/wood/planks/oak1"); var strutBuf = isGrand ? metalBuf : DeckOn(strutSkin.atlasTextureId);
+                void Hold(Vec3d edge, Vec3d cable) { if (cable.Y < edge.Y - 0.1) AddTubeSegment(strutBuf, edge, cable, Math.Max(0.06, hangRad), strutSkin); else AddTubeSegment(ropeBuf, edge, cable, hangRad, ropeSkin); }
 
                 // Main span sweeping catenary cables + vertical suspenders + painted steel cable-band clamps!
                 int clampStep = n > 28 ? 2 : 1;
                 for (int i = 0; i < n; i++)
                 {
                     double s0 = (double)i / n, s1 = (double)(i + 1) / n;
-                    var oL0 = Over(tAL, tBL, s0); var oL1 = Over(tAL, tBL, s1);
-                    var oR0 = Over(tAR, tBR, s0); var oR1 = Over(tAR, tBR, s1);
+                    var oL0 = Over(tAL, tBL, s0, lPts[i], rPts[i]); var oL1 = Over(tAL, tBL, s1, lPts[i + 1], rPts[i + 1]);
+                    var oR0 = Over(tAR, tBR, s0, rPts[i], lPts[i]); var oR1 = Over(tAR, tBR, s1, rPts[i + 1], lPts[i + 1]);
                     AddTubeSegment(ropeBuf, oL0, oL1, mainRad, ropeSkin);
                     AddTubeSegment(ropeBuf, oR0, oR1, mainRad, ropeSkin);
 
@@ -554,13 +555,12 @@ namespace BridgeWerks
                     {
                         var dL = lPts[i] - t.Origin;
                         var dR = rPts[i] - t.Origin;
-                        AddTubeSegment(ropeBuf, dL, oL0, hangRad, ropeSkin);
-                        AddTubeSegment(ropeBuf, dR, oR0, hangRad, ropeSkin);
+                        Hold(dL, oL0); Hold(dR, oR0);
 
                         // Painted riveted steel cable-band clamps wrapping the sweeping main cable at every suspender joint
                         if (isGrand)
                         {
-                            var dirL = (oL1 - Over(tAL, tBL, Math.Max(0, (double)(i - 1) / n)));
+                            var dirL = (oL1 - Over(tAL, tBL, Math.Max(0, (double)(i - 1) / n), lPts[i - 1], rPts[i - 1]));
                             if (dirL.Length() > 1e-4) dirL.Normalize(); else dirL = new Vec3d(0, 0, 1);
                             AddCollar(metalBuf, oL0, dirL, mainRad * 1.55, 0.26, metalSkin);
                             AddCollar(metalBuf, oR0, dirL, mainRad * 1.55, 0.26, metalSkin);

@@ -87,7 +87,7 @@ namespace BridgeHands
             api.ChatCommands.Create("hands").WithArgs(api.ChatCommands.Parsers.Word("part")).HandleWith(a =>
             {
                 capi.Settings.Bool["immersiveMouseMode"] = true; capi.Input.MouseWorldInteractAnyway = true; told.Clear();
-                run = ((string)a[0] switch { "make" => Make(), "ten" => Ten(), "thirty" => Thirty(), "lead" => Lead(), "snap" => Snap(), "cut" => Cut(), "chain" => ChainCut(), "after" => After(), "down" => Down(), var x => throw new Exception("no part called " + x) }).GetEnumerator(); wait = 0; return TextCommandResult.Success();
+                run = ((string)a[0] switch { "make" => Make(), "ten" => Ten(), "thirty" => Thirty(), "lead" => Lead(), "snap" => Snap(), "cut" => Cut(), "chain" => ChainCut(), "after" => After(), "down" => Down(), "towers" => Towers(), var x => throw new Exception("no part called " + x) }).GetEnumerator(); wait = 0; return TextCommandResult.Success();
             });
         }
         public override void Dispose() { harmony?.UnpatchAll("bridgehands"); me = null; }
@@ -308,6 +308,22 @@ namespace BridgeHands
         {
             foreach (var w in Site(8, 10)) yield return w; foreach (var w in Give(("bridgewerks:anchor-north", 2), ("ropewerks:coil-iron*30", 1), ("game:plank-oak", 40), ("game:chisel-copper", 1), ("off:game:hammer-copper", 1))) yield return w; foreach (var w in StringIt(0, 1)) yield return w; if (Bridge == null) { Check("a bridge of chain", false, $"{told.LastOrDefault()}"); yield break; } bool east = Me.Pos.X > x0 + gap / 2.0; double edge = east ? gap + .5 : .5, step = east ? -1 : 1; foreach (var w in FeedAll(east ? East : West, 2)) yield return w; foreach (var w in Take(3)) yield return w; foreach (var w in Go(P(edge - step * .2, 1.35))) yield return w;
             var l = Bridge.LeftPoints[0].Z > Bridge.RightPoints[0].Z ? Bridge.LeftPoints : Bridge.RightPoints; int n = l.Count - 1; Look(((east ? l[n - 1] : l[1]) + (east ? l[n - 2] : l[2])) * .5); yield return .4; Log($"  the chisel at the chain: {(Hint == "" ? "no hint" : Hint)}"); foreach (var w in Press(2.8)) yield return w; yield return 1.5; Check("chisel and hammer cut a chain", Bridge?.State is SpanState.LeftCut or SpanState.RightCut, $"{Bridge?.State}, told: {told.LastOrDefault()}"); foreach (var w in Shot("i1-chain-cut")) yield return w;
+        }
+
+        /// <summary>Two suspension bridges over twenty blocks, one between low towers and one between tall ones. The towers stand already.</summary>
+        IEnumerable<double> Towers()
+        {
+            foreach (var (row, high, shot) in new[] { (10, 3, "w1-low-towers"), (12, 9, "w2-tall-towers") })
+            {
+                foreach (var w in Site(row, 20)) yield return w;
+                foreach (var w in Server(() => { var ba = Yard.Sapi.World.BlockAccessor; foreach (var p in new[] { West, East }) { ba.SetBlock(Yard.Id("bridgewerks:anchor-east"), p); for (int i = 1; i < high; i++) ba.SetBlock(Yard.Id("game:log-placed-oak-ud"), p.UpCopy(i)); ba.SetBlock(Yard.Id("bridgewerks:saddle-east"), p.UpCopy(high)); } })) yield return w;
+                foreach (var w in Give(("ropewerks:coil-flax*30", 1), ("ropewerks:coil-flax*30", 1), ("game:plank-oak", 64))) yield return w; foreach (var w in Take(0)) yield return w; foreach (var w in OnPost(West)) yield return w; foreach (var w in Round(true)) yield return w; Look(P(1, .5, 1.2)); yield return .3; string walking = Hint;
+                Look(new Vec3d(East.X + .5, East.Y + .6, East.Z + .5)); yield return .5; string there = Hint; foreach (var w in Shot(shot + "-hint", true)) yield return w; foreach (var w in OnPost(East)) yield return w; for (int i = 0; i < 30 && Bridge == null; i++) yield return .1;
+                Check($"towers of {high} make a suspension bridge", Bridge is { Spec.Style: SpanStyle.Suspension }, $"{Bridge?.Spec.Style.ToString() ?? "nothing hangs there"}, told: {told.LastOrDefault()}, on the way over: {walking}, at the other post: {there}"); if (Bridge == null) continue;
+                foreach (var w in FeedAll(East, 2)) yield return w; foreach (var w in Take(9)) yield return w; yield return 2; Look(new Vec3d(East.X + .5, East.Y + .6, East.Z + .5)); yield return .8; Log($"the post says: {Post(East)}"); foreach (var w in Shot(shot + "-post", true)) yield return w;
+                foreach (var w in Way(P(gap + 3, -4), P(gap + 3, -8))) yield return w; Look(P(9, .5, high < 5 ? .5 : 3)); foreach (var w in Shot(shot)) yield return w; foreach (var w in Way(P(gap + 3, -4), P(gap + 2.2, .5))) yield return w;
+                var t = new Trip(); foreach (var w in Over(false, false, t, _ => Half(shot + "-deck"))) yield return w; Check("and it is walked over", t.Over && t.Hurt <= 0 && t.Stuck <= 1, $"{Told(t)}");
+            }
         }
 
         /// <summary>The world has been loaded again: is it all still there, and does it still bear?</summary>
