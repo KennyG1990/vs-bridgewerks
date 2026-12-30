@@ -23,6 +23,7 @@
   "start-string": "The rope is tied. Walk to the post on the other side and right click it with the coil. With Ctrl it becomes a bridge of three ropes. Right click this post again to take the rope back.",
   "cancelled": "You take the rope back.",
   "too-close": "The posts have to be at least 2 blocks apart.",
+  "bank-out-of-sight": "The other bank is out of sight from here. Coil up one of the two ropes and string it once more from post to post.",
   "same-bank": "These two posts are at most 4 blocks apart at the same height, so they count as one bank. Go to a post on the other side.",
   "too-short": "Not enough rope of this kind: you have {0} blocks, one cable takes {1}.",
   "first-cable-strung": "The first cable hangs ({0} blocks). A second one of the same kind makes it a bridge.",
