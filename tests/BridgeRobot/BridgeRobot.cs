@@ -207,9 +207,13 @@ namespace BridgeRobot
 
         // ------------------------------------------------------------ the checks
 
+        /// <summary>The weather of the game, by its own names. The commands for it want a player.</summary>
+        void Blow(string how) { var w = sapi.ModLoader.GetModSystem<WeatherSystemServer>(); w.autoChangePatterns = false; w.OverridePrecipitation = -1; foreach (var r in w.weatherSimByMapRegion.Values) r.SetWindPattern(how, true); }
+        double Wind() => sapi.World.BlockAccessor.GetWindSpeedAt(new Vec3d(ox + 5, oy, oz + 100)).Length() * 15;
+
         IEnumerable<double> All()
         {
-            foreach (var w in Ground(39)) yield return w;
+            foreach (var w in Ground(40)) yield return w; Blow("still"); yield return 1;
             Recipes();
             int id = 900001; Somebody New(params ItemStack[] what) { var p = Person("robot" + id, id++); Fill(p, what); return p; }
 
@@ -301,7 +305,7 @@ namespace BridgeRobot
             var coil31 = (ItemCoil)sapi.World.GetItem(new AssetLocation("ropewerks:coil-reed"));
             Check("a bridge is as strong as the coil says it is with knots", Math.Abs(s31.Spec.Cable.Breaks - coil31.Spec.Breaks * RopeSystem.KnottedEfficiency) < 1 && Math.Abs(s3.Spec.Cable.Breaks / s4.Spec.Cable.Breaks - RopeSystem.SplicedEfficiency / RopeSystem.KnottedEfficiency) < .001, $"reed knotted {s31.Spec.Cable.Breaks / 9.81:0} kg, flax knotted {s4.Spec.Cable.Breaks / 9.81:0}, flax spliced {s3.Spec.Cable.Breaks / 9.81:0}");
 
-            for (int i = 0; i < 60 && sums.Any(x => x.S.Tension < 1); i++) yield return .1; for (int i = 2; i <= 9; i++) { on31.Properties.Weight = (float)(says * .1 * i); yield return .7; } yield return 2;
+            for (int i = 0; i < 60 && sums.Any(x => x.S.Tension < 1); i++) yield return .1; for (int i = 0; i <= 80; i++) { on31.Properties.Weight = (float)(says * (.1 + .01 * i)); yield return .1; } yield return 2;
             foreach (var (s, kg, gap) in sums)
             {
                 var (pull, sag) = Textbook(s, kg); double was = s.Tension;
@@ -309,11 +313,11 @@ namespace BridgeRobot
                 Check($"{gap} blocks with {kg} kg in the middle pull as the sum says", s.State == SpanState.Intact && Math.Abs(was / pull - 1) < .07, $"{was / 9.81:0} kg in the cable, by hand {pull / 9.81:0} kg, off by {100 * (was / pull - 1):0.0} %, sag {sag:0.00}, {100 * s.Strain:0} % used");
             }
 
-            { double used = s31.Strain; bool held = s31.State == SpanState.Intact; double deep = Rigger.Sag(s31); on31.Properties.Weight = (float)(says * 1.25); yield return 4;
-              Check("the post tells what the bridge bears", held && used > .8 && s31.State != SpanState.Intact, $"it says {says:0} kg. With {says * .9:0} kg it {(held ? "holds" : "broke")}, {100 * used:0} % used, {deep:0.0} deep. With {says * 1.25:0} kg it is {s31.State}"); Unload(on31); }
+            { double used = s31.Strain; bool held = s31.State == SpanState.Intact; double deep = Rigger.Sag(s31), more = Rigger.Limit(s31, SpanMeta.Unpack(s31.Note)); on31.Properties.Weight = (float)(says * 1.25); yield return 4;
+              Check("the post tells what the bridge bears", held && used > .8 && more < says * .25 && s31.State != SpanState.Intact, $"it says {says:0} kg. With {says * .9:0} kg it {(held ? "holds" : "broke")}, {100 * used:0} % used, {deep:0.0} deep, and says {more:0} kg more. With {says * 1.25:0} kg it is {s31.State}"); Unload(on31); }
 
             if (s38 == null) Check("a crooked bridge says that it bears less, and bears that", false, $"no bridge, told: {p38.Last}");
-            else { double even = Rigger.Bears(Rigger.Look(s38)), own = s38.Strain, bears = Rigger.Limit(s38, SpanMeta.Unpack(s38.Note)); var on = Load(s38, bears * .1); for (int i = 2; i <= 10; i++) { on.Properties.Weight = (float)(bears * .1 * i); yield return .7; } yield return 2;
+            else { double even = Rigger.Bears(Rigger.Look(s38)), own = s38.Strain, bears = Rigger.Limit(s38, SpanMeta.Unpack(s38.Note)); var on = Load(s38, bears * .1); for (int i = 0; i <= 90; i++) { on.Properties.Weight = (float)(bears * (.1 + .01 * i)); yield return .1; } yield return 2;
               Check("a crooked bridge says that it bears less, and bears that", bears > 20 && bears < even * .8 && s38.State == SpanState.Intact, $"it says {bears:0} kg, a square one {even:0}; {100 * own:0} % used when empty, {100 * s38.Strain:0} % with all of that on it, {s38.State}"); Unload(on); }
             double plain = sums.First(x => x.Gap == 20 && x.Kg == 800).S.Tension;
             Check("high towers let the ropes hang deeper, and that takes pull off them", s25.Tension < s24.Tension * .8, $"800 kg over 20 blocks: {plain / 9.81:0} kg pull without towers, {s24.Tension / 9.81:0} with towers of 4 blocks, {s25.Tension / 9.81:0} with towers of 12");
@@ -346,6 +350,10 @@ namespace BridgeRobot
               for (double t = 0; t < 25 && !done && !stuck; t += .1) { ai.PathTraverser.OnGameTick(.1f); yield return .1; low = Math.Min(low, goat.Pos.Y - oy); load = Math.Max(load, s17.Strain); }
               Check("a sheep walks over by itself", done || goat.Pos.X > to.X - 2, $"{(done ? "arrived" : stuck ? "found no way" : "did not arrive")}, {goat.Pos.X - from.X:0.0} of {to.X - from.X:0.0} blocks, lowest {low:0.00}, {100 * load:0} % used"); walkers.Remove(goat); goat.Die(EnumDespawnReason.Removed); }
 
+            // --- in a storm, along the bridge as all wind of the game blows
+            { Posts(39, 14); var p = New(Coil("reed", 34), Stack("game:plank-oak", 40)); var s = String(p, 39, 14); Feed(p, A(39), s, "game:plank"); yield return 6; double before = Rigger.Limit(s, SpanMeta.Unpack(s.Note)), quiet = Wind(); Blow("storm"); yield return 5; double least = before, most = 0; for (int i = 0; i < 20; i++) { yield return .2; least = Math.Min(least, Rigger.Limit(s, SpanMeta.Unpack(s.Note))); most = Math.Max(most, Wind()); }
+              Check("in a storm the post says less", quiet < 3 && most > 8 && least < before * .97 && s.State == SpanState.Intact, $"wind of {quiet:0} m/s and then {most:0}: it says {before:0} kg and then {least:0}, {s.State}"); Blow("still"); yield return 3; }
+
             // --- what has to be there after a restart
             Posts(21, 12); var p21 = New(Coil("flax", 30), Stack("game:plank-oak", 40), Stack("game:firewood", 20), Stack("game:axe-felling-copper", 1)); var s21 = String(p21, 21, 12); Feed(p21, A(21), s21, "game:plank", 5); Feed(p21, A(21), s21, "game:firewood"); Hold(p21, "game:axe"); Bay(p21, s21, 6, BridgeAct.PrySlat); for (int i = 0; i < 4; i++) bridges.OnAnchorTune(p21.Player, At(A(21)), true);
             Posts(22, 12); var p22 = New(Coil("flax", 15)); String(p22, 22, 12); Posts(23, 12); var p23 = New(Coil("flax", 30), Stack("game:plank-oak", 40)); var s23 = String(p23, 23, 12); Feed(p23, A(23), s23, "game:plank"); atlas.PartRope(s23.LeftRopeId, 4);
@@ -358,7 +366,7 @@ namespace BridgeRobot
         IEnumerable<double> Again()
         {
             var kept = sapi.WorldManager.SaveGame.GetData(Kept) is { } raw ? Encoding.UTF8.GetString(raw).Split('\n') : Array.Empty<string>();
-            foreach (var w in Ground(39)) yield return w; if (kept.Length < 4) { Check("the first run left its bridges", false, $"{kept.Length} lines"); yield break; }
+            foreach (var w in Ground(40)) yield return w; if (kept.Length < 4) { Check("the first run left its bridges", false, $"{kept.Length} lines"); yield break; }
             var o = kept[0].Split(' ').Select(int.Parse).ToArray(); (ox, oy, oz) = (o[0], o[1], o[2]); yield return 3;
             foreach (var (name, line) in new[] { ("a deck of two kinds with a hole, let down", kept[1]), ("a bridge cut on one side", kept[2]), ("the one of thirty blocks", kept[3]) })
             {
