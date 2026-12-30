@@ -58,6 +58,25 @@ def settle():
     for c in ("/time set 11:00", "/time speed 0", "/weather setprecip -1", "/weather acp 0", "/weather setw lightbreeze", "/gamemode survival"): ask("command", {"text": c})
     ask("viewport", {"mode": "free", "cameraMode": "firstperson"}); time.sleep(2)
 
+def again():
+    """Leaves the world and enters it again. The call answers while the old world is still there. Whoever takes that for the new one sends commands into a game that is loading, and it goes back to its menu."""
+    errors(); ask("world/reload", {})
+    for inside, most in ((False, 60), (True, 300)):
+        end = time.time() + most; phase = None
+        while phase is None or (phase == "in world") != inside:
+            if time.time() > end: say("FAIL the world was not", "entered again" if inside else "left", f"in {most} seconds, it is: {phase}"); return False
+            time.sleep(.2)
+            try: phase = h.api("status").get("phase")
+            except OSError: phase = None      # no answer says nothing
+    settle(); say("the world is loaded again"); return True
+
+errs = set()
+def errors():
+    """A server begins new logs with every world, so they are read before that and at the end."""
+    for f in ("client-main.log", "server-main.log"):
+        at = run / "data/Logs" / f
+        if at.exists(): errs.update(l[20:320] for l in at.read_text("utf-8", "replace").splitlines() if re.search(r"\[(Error|Fatal)\]", l))
+
 wide, high = os.environ.get("SIZE", "1280x720").split("x"); start = subprocess.STARTUPINFO(); start.dwFlags |= subprocess.STARTF_USESHOWWINDOW; start.wShowWindow = 4
 ed = subprocess.Popen([str(ROOT / "bin/VsLive.Editor.exe"), "--headless", "--play", "--width", wide, "--height", high, "--api-port", str(h.G), "--world", world, "--mod", str(blank)], cwd=ROOT, env=env, startupinfo=start)
 try:
@@ -66,7 +85,8 @@ try:
     for part in parts:
         say("----", part)
         if part == "reload":
-            ask("world/reload", {}); settle(); say("the world is loaded again"); continue
+            if again(): continue
+            break
         lines = lambda: [l.split("[hands] ", 1)[1] for l in log.read_text("utf-8", "replace").splitlines() if "[hands] " in l] if log.exists() else []
         # the log may have been started anew with the world
         seen = min(seen, len(lines())); ask("command", {"text": ".hands " + part}); end = time.time() + 420; done = False
@@ -87,6 +107,6 @@ finally:
         q = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*" + run.name + "*' -and $_.Name -like 'VsLive.E*' } | ForEach-Object { taskkill /F /PID $_.ProcessId }"
         print(subprocess.run(["powershell", "-NoProfile", "-Command", q], capture_output=True, text=True).stdout)
     for n in ("clientsettings.json", "clientsettings.json.bkp", "clientsettings.bkp"): (run / "data" / n).unlink(missing_ok=True)   # these copies hold sign-in data
-    errs = {l[20:320] for f in ("client-main.log", "server-main.log") if (run / "data/Logs" / f).exists() for l in (run / "data/Logs" / f).read_text("utf-8", "replace").splitlines() if re.search(r"\[(Error|Fatal)\]", l)}
+    errors()
     say("FAIL" if errs else "PASS", "no errors in the logs of the game:", len(errs)); print("\n".join(sorted(errs)[:12])); print("pictures:", shots)
 sys.exit(not good)
