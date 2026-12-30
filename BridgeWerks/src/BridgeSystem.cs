@@ -504,7 +504,9 @@ namespace BridgeWerks
             var sibB = SecondPost(by, sel.Position, sess.AnchorA, sess.PairedA);
             if (!sneak && (sess.PairedA == null || sibB == null))
             {
-                Err(by, sess.PairedA == null && sibB == null && OneBank(sess.AnchorA, sel.Position) ? "same-bank" : sibB != null ? "second-post-there" : sess.PairedA != null ? "second-post-here" : "second-post-both");
+                // A post on land of somebody else is there to be seen, so it is not called missing.
+                var ba = sapi.World.BlockAccessor; bool theirs = sess.PairedA == null && SecondPost(ba, sess.AnchorA, sel.Position) != null || sibB == null && SecondPost(ba, sel.Position, sess.AnchorA, q => !q.Equals(sess.PairedA)) != null;
+                Err(by, theirs ? "second-post-not-yours" : sess.PairedA == null && sibB == null && OneBank(sess.AnchorA, sel.Position) ? "same-bank" : sibB != null ? "second-post-there" : sess.PairedA != null ? "second-post-here" : "second-post-both");
                 return true;
             }
 
@@ -1186,6 +1188,8 @@ namespace BridgeWerks
                     if (sapi.World.PlayerByUid(uid) is IServerPlayer online) SendPreview(online, null);
                 }
                 else if (!StillTied(activeStringing[uid])) { activeStringing.Remove(uid); SendPreview(sp, null); Tell(sp, "cancelled"); }
+                // The second post is often set after the rope was begun. It is looked for while that bank is in sight, because at the end of a long way over it may not be.
+                else if (activeStringing[uid] is { PairedA: null } alone && Loaded(alone.AnchorA) && SecondPost(sp, alone.AnchorA) != null) { PairUp(sp, alone); SendPreview(sp, alone); }
                 else if (activeStringing[uid] is { EndAL.Tie: RopeTie.Body } adrift && WorldOf(adrift.EndAL).DistanceTo(adrift.WorldA) > .25) SendPreview(sp, adrift);
             }
         }
