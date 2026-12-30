@@ -70,6 +70,28 @@ static class Sums
         }
         Check("a suspension bridge never bears less than the post says", over < 1, $"at most {over:0.0} % too much, {whereOver}");
         Check("and in the middle hardly more", under > -10, $"at most {-under:0.0} % too little, {whereUnder}");
+        // In motion: the same load put down all at once, and run over at 6 blocks a second.
+        double least = 9, leastTowers = 9; string whereLeast = "", whereTowers = "";
+        foreach (var (span, slack, breaks, give, rope, plank, tall) in new[] { (10.0, 1.06, 5000.0, .08, .35, 18.0, 0.0), (20, 1.06, 5000, .08, .35, 18, 0), (10, 1.02, 5000, .08, .35, 18, 0), (30, 1.06, 25506, .08, .35, 18, 0), (20, 1.02, 25506, .08, .35, 18, 0), (20, 1.2, 25506, .08, .35, 18, 0), (50, 1.06, 25506, .08, .35, 18, 0), (20, 1.04, 98100, .01, 4, 90, 0), (20, 1.015, 25506, .08, .35, 18, 12), (40, 1.015, 25506, .08, .35, 18, 3) })
+        {
+            double len = span * slack, says = 0; Ribbon Laid()
+            {
+                var r = new Ribbon(tall > 0 ? 2 : 0, 1.4, len, rope, plank, breaks, give); var deck = new bool[r.N]; void Wait(double seconds) { for (double t = 0; t < seconds; t += .025) r.Step(.025, default); }
+                r.Lay(new V3(0, 0, 0), new V3(0, 0, 1.4), new V3(span, 0, 0), new V3(span, 0, 1.4), deck, tall > 0 ? new[] { new V3(0, tall, 0), new V3(0, tall, 1.4), new V3(span, tall, 0), new V3(span, tall, 1.4) } : null);
+                Wait(3); for (int i = 0; i < (r.N + 1) / 2; i++) { deck[i] = deck[r.N - 1 - i] = true; r.SetPlanks(deck); Wait(.4); } Wait(8); says = Rigger.Bears(new Rigger.Hung(span, 0, len, 2, len * (plank + 2 * rope), breaks, give), r.MainSag); return r;
+            }
+            foreach (var (way, holds) in new (string, Func<Ribbon, double, bool>)[] {
+                ("at once in the middle", (b, kg) => { double u = Joint(b, .5); for (double t = 0; t < 5 && b.State == 0; t += .025) { b.AddRiderLoad(u, 0, kg); b.Step(.025, default); } return b.State == 0; }),
+                ("at once at a quarter", (b, kg) => { double u = Joint(b, .25); for (double t = 0; t < 5 && b.State == 0; t += .025) { b.AddRiderLoad(u, 0, kg); b.Step(.025, default); } return b.State == 0; }),
+                ("running", (b, kg) => { for (double u = .02; u < .98 && b.State == 0; u += 6 * .025 / span) { b.AddRiderLoad(u, 0, kg); b.Step(.025, default); } return b.State == 0; }) })
+            {
+                Laid(); double lo = 0, hi = says * 1.1; for (int i = 0; i < 7; i++) { double m = (lo + hi) / 2; if (holds(Laid(), m)) lo = m; else hi = m; }
+                double part = lo / Rigger.Moving(says, tall > 0); string what = FormattableString.Invariant($"{span:0} blocks, towers {tall:0}, {way}: {lo:0} kg in the physics, {Rigger.Moving(says, tall > 0):0} by the sum");
+                if (tall > 0 && part < leastTowers) (leastTowers, whereTowers) = (part, what); if (tall == 0 && part < least) (least, whereLeast) = (part, what);
+            }
+        }
+        Check("a bridge bears in motion what the post says", least >= 1, $"at least {100 * least:0} % of it, {whereLeast}");
+        Check("and a suspension bridge too", leastTowers > .97, $"at least {100 * leastTowers:0} % of it, {whereTowers}");
         double Mid(double slack) => Rigger.Bears(new Rigger.Hung(20, 0, 20 * slack, 2, 390, 39240, .08));
         Check("more sag bears more", Mid(1.12) > Mid(1.06) && Mid(1.06) > Mid(1.02), $"{Mid(1.02):0}, {Mid(1.06):0}, {Mid(1.12):0} kg with 2, 6 and 12 % more rope than span");
         var clock = Stopwatch.StartNew(); for (int i = 0; i < 200; i++) Mid(1.06 + i * 1e-4); Check("it costs nothing to look at a post", clock.Elapsed.TotalMilliseconds / 200 < 2, $"{clock.Elapsed.TotalMilliseconds / 200:0.00} ms for one sum");

@@ -57,7 +57,13 @@ namespace BridgeWerks
             return Math.Max(p + q * .95 / s, Math.Sqrt(level * level + Math.Max(left * left, right * right)));
         }
 
-        /// <summary>How many kilograms more it bears, on the middle line of the deck, wherever along the bridge they stand. Nothing if the deck alone is too much.</summary>
+        /// <summary>
+        /// What moves pulls harder than what stands still: the deck gives way and has to stop it again. This much of the resting load a bridge bears at least when it runs over, or lands on it all at once.
+        /// Measured in the physics for reed, flax and chain, tight and slack, 10 to 50 blocks; the check of the sums measures it again. The hangers of a suspension bridge let the deck gather no speed.
+        /// </summary>
+        public static double Moving(double restingKg, bool suspension) => suspension ? restingKg : restingKg * .6;
+
+        /// <summary>How many kilograms more it bears at rest, on the middle line of the deck, wherever along the bridge they stand. Nothing if the deck alone is too much.</summary>
         public static double Bears(Hung b, double mainSag = 0, double towerRise = 0)
         {
             double Worst(Hung w, double kg) => mainSag > 0 ? Math.Max(Slung(w, mainSag, kg, .5, towerRise), Slung(w, mainSag, kg, towerRise > 0 ? .94 : .06, towerRise)) : Math.Max(With(w, kg).Pull, Math.Max(With(w, kg, .2).Pull, With(w, kg, .06).Pull));

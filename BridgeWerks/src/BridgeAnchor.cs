@@ -89,7 +89,7 @@ namespace BridgeWerks
             dsc.AppendLine(Lang.Get("bridgewerks:info-pull-" + rope, Kilos(sp.Tension / Rigger.Gravity), Kilos(hung.Breaks / Rigger.Gravity), Math.Round(sp.Strain * 100).ToString("0")));
             if (sp.State != SpanState.Intact) { dsc.AppendLine(Lang.Get("bridgewerks:info-torn")); return; }
             double bears = Math.Floor(Rigger.Limit(sp, meta) / 10) * 10;
-            dsc.AppendLine(bears < 10 ? Lang.Get("bridgewerks:info-bears-nothing") : Lang.Get("bridgewerks:info-bears", Kilos(bears)));
+            dsc.AppendLine(bears < 10 ? Lang.Get("bridgewerks:info-bears-nothing") : Lang.Get("bridgewerks:info-bears" + (sp.MainSag > 0 ? "-towers" : ""), Kilos(bears), Kilos(Math.Floor(Rigger.Moving(bears, sp.MainSag > 0) / 10) * 10)));
         }
     }
 

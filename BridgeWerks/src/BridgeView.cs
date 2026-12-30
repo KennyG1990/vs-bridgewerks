@@ -154,11 +154,11 @@ namespace BridgeWerks
             if (TowerOver(new BlockPos((int)Math.Floor(a.X), (int)Math.Floor(a.Y), (int)Math.Floor(a.Z), 0)) is { } here && (post == null ? here : TowerOver(post)) is { } there)
             {
                 (main, towerRise) = (Rigger.MainSag(across, here, there), post == null ? 0 : rise + there - here);
-                if (post == null) says = "hint-outlook-towers";
+                says = post == null ? "hint-outlook-towers" : "hint-outlook-main";
             }
             double length = Math.Sqrt(across * across + rise * rise) * (main > 0 ? 1.015 : 1.06) + .15;
             double kg = Rigger.Bears(new Rigger.Hung(across, rise, length, 2, length * (18 * preview.Width / 1.4 + 2 * preview.KgPerBlock), preview.Breaks, preview.Stretch), main, towerRise);
-            outlook = (across, rise, post?.Copy(), kg < 10 ? Lang.Get("bridgewerks:hint-outlook-none") : Lang.Get("bridgewerks:" + says, AnchorEntity.Kilos(Math.Floor(kg / 10) * 10)));
+            outlook = (across, rise, post?.Copy(), kg < 10 ? Lang.Get("bridgewerks:hint-outlook-none") : Lang.Get("bridgewerks:" + says, AnchorEntity.Kilos(Math.Floor(kg / 10) * 10), AnchorEntity.Kilos(Math.Floor(Rigger.Moving(kg, main > 0) / 10) * 10)));
             return outlook.Says;
         }
 

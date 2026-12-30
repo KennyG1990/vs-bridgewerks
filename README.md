@@ -16,7 +16,7 @@
 - **No arbitrary length cap (auto-splicing coils):** Span whatever gap your RopeWerks coils can reach — matching coils in your inventory automatically splice together for 100+ block crossings, governed naturally by real material weight and breaking strength.
 - **From Day-1 reed bridges to Golden Gate monuments:** Build narrow reed Tibetan V-bridges, classic oak rope bridges, or towering 64-block Art Deco steel suspension spans in **Vermilion (International Orange)**, **Forged Iron**, **Weathered Bronze**, or **Heavy Timber** with sweeping main cables, diagonal shoreline backstays, under-deck Warren stiffening trusses, stone/steel roadways, and glowing bridge lanterns.
 - **Built by hand, zero commands:** Place anchors, string RopeWerks coils with a live preview, lay planks/stone/steel plates piece by piece (or feed them out from either anchor), hang lanterns, and tune tension before crossing.
-- **You know what it bears before you step on it:** Look at a post and it tells how deep the bridge hangs, how hard each rope pulls, and how many kilograms more it bears. The hint says it already while you walk the first rope across, before any rope is spent. The numbers are a rigger's sums, and [you can check them by hand](#what-a-bridge-bears).
+- **You know what it bears before you step on it:** Look at a post and it tells how deep the bridge hangs, how hard each rope pulls, and how many kilograms more it bears, at rest and in motion. The hint says it already while you walk the first rope across, before any rope is spent. The numbers are a rigger's sums, and [you can check them by hand](#what-a-bridge-bears).
 - **Real RopeWerks cutting & overloads:** Cut one main cable with a RopeWerks knife (or chisel + hammer for iron/steel chain) and the deck tilts; cut both cables at one end and the bridge swings down against the cliff as a climbable rope ladder. Overload a reed-rope bridge and it creaks from 70 % of its strength on, single strands part from 90 % on, and then it goes.
 
 | | |
@@ -69,6 +69,7 @@ in kilograms and blocks, with the load in the middle. A bridge of 20 blocks that
 
 - **Twice as deep, half the pull.** A flat bridge is comfortable and weak.
 - **Tall towers make a suspension bridge strong.** Its sag is that of the main cable, from the saddles down to a little above the deck, at least a tenth and at most a third of the distance. Towers of 12 instead of 4 blocks over a gap of 20 halve the pull. Under low towers the deck is level and bears less than without them.
+- **What moves pulls harder than what stands still.** A rope bridge bears six tenths of its load when it runs over or lands on the deck at once, and the post tells both numbers. A suspension bridge does not mind, its hangers let the deck gather no speed.
 - **Knots cost a third of a rope, spliced ends next to nothing, chain nothing at all.** A bridge is as strong as the coil says.
 - **At one edge of the deck a single rope carries nearly everything.** Walk in the middle.
 
