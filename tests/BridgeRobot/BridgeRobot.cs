@@ -223,7 +223,7 @@ namespace BridgeRobot
 
         IEnumerable<double> All()
         {
-            foreach (var w in Ground(60)) yield return w; Blow("still"); yield return 1;
+            foreach (var w in Ground(64)) yield return w; Blow("still"); yield return 1;
             Recipes();
             int id = 900001; Somebody New(params ItemStack[] what) { var p = Person("robot" + id, id++); Fill(p, what); return p; }
 
@@ -380,6 +380,14 @@ namespace BridgeRobot
             { var far = B(59, 3); foreach (var q in new[] { A(59), A(59).AddCopy(0, 0, 4), far, far.AddCopy(0, 0, 1) }) { for (int i = 1; i < 4; i++) Set("game:rock-granite", q.AddCopy(0, -i, 0)); Set("bridgewerks:anchor-east", q); }
               int On(ISpan b) => b == null ? 0 : new[] { b.ALeft, b.ARight, b.BLeft, b.BRight }.Select(e => e.Cell).Distinct().Count(); var p = New(Coil("flax", 40)); Coils(p, A(59)); Coils(p, far); int over = On(SpanAt(far)); bridges.OnAnchorDismantle(p.Player, At(far)); Coils(p, far); Coils(p, A(59)); int back = On(SpanAt(far)); bridges.OnAnchorDismantle(p.Player, At(far)); var wide = A(59).AddCopy(0, 0, 4); Coils(p, wide); Coils(p, far.AddCopy(0, 0, 1)); int outer = On(SpanAt(far));
               Check("a wide bank finds its second post past the ones across a narrow gap", over == 4 && back == 4 && outer == 4, $"on {over} posts strung from here, on {back} from there, on {outer} from the outer posts; last told: {p.Last}"); }
+
+            // --- lanes 62 and 63: three posts on each bank, two apart. Over a gap of ten, and over one of four, where each bank is near enough to be taken for the other
+            foreach (var (row, gap) in new[] { (62, 10), (63, 4) })
+            { BlockPos P(int bank, int k) => (bank == 0 ? A(row) : B(row, gap)).AddCopy(0, 0, 2 * k); for (int bank = 0; bank < 2; bank++) for (int k = 0; k < 3; k++) { for (int i = 1; i < 4; i++) Set("game:rock-granite", P(bank, k).AddCopy(0, -i, 0)); Set("bridgewerks:anchor-east", P(bank, k)); }
+              var p = New(Coil("flax", 60)); double had = Has(p).Values.Sum(); var wrong = new List<string>(); for (int k = 0; k < 3; k++) for (int m = 0; m < 3; m++) if (k != m) { Coils(p, P(0, k)); Coils(p, P(0, m)); if (p.Last != "bridgewerks-same-bank" || SpanAt(P(0, k)) != null) wrong.Add($"{k + 1} to {m + 1}: {p.Last}"); Coils(p, P(0, k)); }
+              Check($"no rope is strung between two of three posts on one bank, over a gap of {gap}", wrong.Count == 0 && Math.Abs(Has(p).Values.Sum() - had) < .05, $"{(wrong.Count == 0 ? "all six ways are refused" : string.Join("; ", wrong))}, {Has(p).Values.Sum():0.0} of {had:0.0} blocks in the bag");
+              string Posts4(ISpan b) => b == null ? "no bridge, told: " + p.Last : $"{new[] { b.ALeft, b.ARight }.Select(e => e.Cell).Distinct().Count(c => c.X == P(0, 0).X)} and {new[] { b.BLeft, b.BRight }.Select(e => e.Cell).Distinct().Count(c => c.X == P(1, 0).X)} posts, {b.Spec.Width:0.0} wide"; Coils(p, P(0, 0)); Coils(p, P(1, 0)); var left = SpanAt(P(0, 0)); Coils(p, P(0, 2)); Coils(p, P(1, 2)); var right = SpanAt(P(0, 2));
+              Check($"two bridges side by side share the posts in the middle, over a gap of {gap}", Posts4(left) == "2 and 2 posts, 2.0 wide" && Posts4(right) == "2 and 2 posts, 2.0 wide" && left.Id != right.Id, $"the first on {Posts4(left)}; the second on {Posts4(right)}"); }
 
             // --- lane 31: what the post promises. A load that comes little by little up to a tenth less than that, it holds. With a quarter more it breaks
             Posts(31, 10); var p31 = New(Coil("reed", 24), Stack("game:plank-oak", 40)); var s31 = String(p31, 31, 10); Feed(p31, A(31), s31, "game:plank"); double says = Rigger.Limit(s31, SpanMeta.Unpack(s31.Note)); var on31 = Load(s31, says * .1);
