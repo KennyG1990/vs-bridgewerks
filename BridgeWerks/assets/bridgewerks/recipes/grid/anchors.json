@@ -134,5 +134,71 @@
       "code": "bridgewerks:saddle-north",
       "quantity": 2
     }
+  },
+  {
+    "name": "doublepost",
+    "ingredientPattern": "RAR,P_P,_L_",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "R": {
+        "type": "item",
+        "code": "game:rope"
+      },
+      "A": {
+        "type": "item",
+        "tags": [
+          "tool-axe"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 4
+      },
+      "P": {
+        "type": "block",
+        "code": "bridgewerks:anchor-north"
+      },
+      "L": {
+        "type": "block",
+        "code": "game:log-placed-*-ud"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:doublepost-sill-ns",
+      "quantity": 1
+    }
+  },
+  {
+    "name": "frame",
+    "ingredientPattern": "RLR,P_P,_A_",
+    "width": 3,
+    "height": 3,
+    "ingredients": {
+      "R": {
+        "type": "item",
+        "code": "game:rope"
+      },
+      "A": {
+        "type": "item",
+        "tags": [
+          "tool-axe"
+        ],
+        "isTool": true,
+        "toolDurabilityCost": 4
+      },
+      "P": {
+        "type": "block",
+        "code": "bridgewerks:anchor-north"
+      },
+      "L": {
+        "type": "block",
+        "code": "game:log-placed-*-ud"
+      }
+    },
+    "output": {
+      "type": "block",
+      "code": "bridgewerks:frame-beam-ns",
+      "quantity": 1
+    }
   }
 ]

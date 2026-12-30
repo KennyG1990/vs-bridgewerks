@@ -1,0 +1,81 @@
+{
+  "textureWidth": 16,
+  "textureHeight": 16,
+  "textures": {
+    "wood": "game:block/wood/debarked/oak",
+    "plank": "game:block/wood/planks/oak1",
+    "iron": "game:block/metal/sheet/iron1",
+    "rope": "game:block/cloth/reedrope"
+  },
+  "elements": [
+    {
+      "name": "beam",
+      "from": [
+        0,
+        12.8,
+        3.6
+      ],
+      "to": [
+        16,
+        16,
+        12.4
+      ],
+      "faces": {
+        "north": {
+          "texture": "#wood",
+          "uv": [
+            0,
+            0,
+            16,
+            3.2
+          ]
+        },
+        "south": {
+          "texture": "#wood",
+          "uv": [
+            0,
+            0,
+            16,
+            3.2
+          ]
+        },
+        "east": {
+          "texture": "#wood",
+          "uv": [
+            0,
+            0,
+            8.8,
+            3.2
+          ]
+        },
+        "west": {
+          "texture": "#wood",
+          "uv": [
+            0,
+            0,
+            8.8,
+            3.2
+          ]
+        },
+        "up": {
+          "texture": "#wood",
+          "uv": [
+            0,
+            0,
+            16,
+            8.8
+          ]
+        },
+        "down": {
+          "texture": "#wood",
+          "uv": [
+            0,
+            0,
+            16,
+            8.8
+          ]
+        }
+      }
+    }
+  ]
+}

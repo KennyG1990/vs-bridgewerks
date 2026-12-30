@@ -31,12 +31,14 @@
 ## Build a bridge in five minutes
 
 1. **Set four posts, two on each bank:** Set two **Bridge Anchor Posts** side by side (or bolt two **Cliff Bridge Eyebolts** into rock or a ship hull) on each side of the gap. One stands at each corner of the bridge, and you walk on between them.
+   - One piece can be both posts of a bank: the **Double Bridge Post**, joined on the ground, or the **Bridge Frame**, joined at the top like a door frame. One click sets it, and the way through points where you look.
    - The two of a bank stand `2–4` blocks apart at the same height. The deck is as wide as they stand.
    - A Tibetan 3-rope bridge has no deck and needs only one post on each bank.
-   - Optional: place a **Suspension Tower Saddle** or **Grand Cable Saddle** on towers `2–64` blocks above your anchors to automatically build an overhead-cable suspension bridge. Set the posts of such a bridge on the ground. Its deck begins higher than you can walk up, so jump onto it.
+   - Optional: place a **Suspension Tower Saddle** or **Grand Cable Saddle** on towers `2–64` blocks above your anchors to automatically build an overhead-cable suspension bridge.
 2. **String RopeWerks coils:** Hold any RopeWerks coil (`reed`, `leather`, `flax`, `iron` chain, or `steel` chain — matching coils in your hotbar/backpack splice automatically for mega-spans!).
    - Right-click a post of the near bank, walk across (a live catenary preview tracks length and required coil), and right-click a post of the far bank. The rope finds the other two by itself.
    - If you have enough total coil length for both cables (`2×` the span), both deck cables string in one click; otherwise string the first cable, then string a matching coil for the second.
+   - **Any rope that is tied between the two posts counts as the first cable,** no matter how it got across. `Shift` + right-click ties a coil to the near post and leaves its other end in your hand: throw it to somebody on the other side, or climb across on it once it is fast, and string the second one beside it. Two ropes of the same kind tied by hand become a bridge with the first plank you lay at a post, and what is left over of the coils comes back to you.
    - Hold **`Ctrl` + Right-click** on the far anchor for an instant **Tibetan 3-rope V-bridge** (1 foot-rope + 2 handrails, no planks required).
 3. **Tune sag (optional):** Right-click an anchor with an empty hand to pull cables tighter, or **`Shift` + Right-click** to let out more sag. A tight bridge pulls much harder on its ropes than one that hangs deep; the post tells how hard. With more rope there is room for another bay at the far end, and a bay that no longer fits is handed back to you.
 4. **Lay the deck (two ways):** Hold **wood planks**, **bamboo stakes**, **firewood**, **logs**, **stone bricks**, **cobblestone**, **polished stone**, **stone paths**, or **iron/steel metal plates**:
@@ -132,6 +134,8 @@ All blocks and the full in-game guide (`BridgeWerks — Rope & Grand Suspension 
 - **Bridge Anchor Post (×2):**
   - *Day-1 primitive:* 2 logs, 4 firewood, 2 reed ropes, axe
   - *Reinforced:* 2 logs, 4 planks, 4 nails & strips, hammer
+- **Double Bridge Post:** 2 Bridge Anchor Posts, 1 log below them, 2 reed ropes, axe
+- **Bridge Frame:** 2 Bridge Anchor Posts, 1 log above them, 2 reed ropes, axe
 - **Cliff Bridge Eyebolt (×2):** 1 iron ingot, 6 nails & strips, hammer
 - **Suspension Tower Saddle (×2):** 3 logs, 4 planks, 4 nails & strips, 1 iron plate, hammer
 - **Tower Pillar (×4):**
@@ -151,8 +155,8 @@ Cable strengths come directly from **RopeWerks**, with 1–3 laid strands and wi
 ## Dependencies
 
 - **Vintage Story** `1.22.8+`
-- **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics` `0.3.0-rc.11+` with `ISpan` support)
-- **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks` `0.1.0-rc.10+`)
+- **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics` `0.3.0-rc.13+` with `ISpan` support)
+- **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks` `0.1.0-rc.11+`)
 
 ---
 
