@@ -56,7 +56,7 @@ namespace BridgeWerks
             }
             if (all <= 0) return (0, 0);
             double lo = 1e-3, hi = 1e9, most = 0;
-            for (int i = 0; i < 60; i++) { double h = Math.Sqrt(lo * hi); if (Length(h, out most) > 0) lo = h; else hi = h; }
+            for (int i = 0; i < 26; i++) { double h = Math.Sqrt(lo * hi); if (Length(h, out most) > 0) lo = h; else hi = h; }
             return (most, (left * a - bend) / Math.Sqrt(lo * hi));
         }
 
@@ -86,9 +86,17 @@ namespace BridgeWerks
 
         /// <summary>
         /// How many times as hard a load pulls at the worse of the two ropes when a bridge is no rectangle seen from above. One post further back than the one beside it twists the deck, and that rope carries more than its half:
-        /// all of it when it stands as far back as the bridge is wide. A bank that only lies aside costs up to a twelfth. The check of the sums compares it with the physics.
+        /// all of it when it stands as far back as the bridge is wide. A bank that lies aside costs a twelfth, and more the steeper the bridge runs across. The check of the sums compares it with the physics.
         /// </summary>
-        public static double Twist(double spanLeft, double spanRight, double width) => 1.08 * Math.Min(2, 1 + Math.Abs(spanLeft - spanRight) / Math.Max(.5, width));
+        /// <param name="slant">How much longer the bridge is than the straight way between its banks: 1 when they face each other squarely.</param>
+        public static double Twist(double spanLeft, double spanRight, double width, double slant = 1) => 1.08 * Math.Pow(Math.Clamp(slant, 1, 3), 1.4) * Math.Min(2, 1 + Math.Abs(spanLeft - spanRight) / Math.Max(.5, width));
+
+        /// <summary>
+        /// How much is left of what it bears when the wind already pulls at its ropes. A wind that lifts a light deck sideways turns it over a little, and then one rope carries more of a load than the other.
+        /// </summary>
+        /// <param name="besides">What the wind pulls, as a part of what a rope bears.</param>
+        /// <param name="wind">In metres a second.</param>
+        public static double Blown(double besides, double wind) => 1 - Math.Clamp(besides, 0, 1) * Math.Clamp((wind - 6) / 6, 0, 1);
 
         /// <summary>How many kilograms more it bears at rest, on the middle line of the deck, wherever along the bridge they stand. Nothing if the deck alone is too much.</summary>
         /// <param name="harder">How many times as hard its ropes pull as they should with that deck, because it hangs crooked and pulls at itself.</param>
@@ -99,7 +107,7 @@ namespace BridgeWerks
             bool Holds(double kg) { foreach (double at in spots) if ((mainSag > 0 ? Slung(b, mainSag, kg, at, towerRise) : With(b, kg, at).Pull) >= hold) return false; return true; }
             if (!Holds(0)) return 0;
             double lo = 0, hi = b.Breaks * b.Ropes / Gravity * 2;
-            for (int i = 0; i < 24; i++) { double m = (lo + hi) / 2; if (Holds(m)) lo = m; else hi = m; }
+            for (int i = 0; i < 17; i++) { double m = (lo + hi) / 2; if (Holds(m)) lo = m; else hi = m; }
             return lo;
         }
     }

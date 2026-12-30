@@ -150,6 +150,7 @@ if __name__ == "__main__":
         if what == ["build"]: sys.exit()
     if {"bridges", "all"} & set(what): good &= bridges(z)
     if "cuts" in what: good &= bridges(z, (("cuts", 400),))
+    if "steps" in what: good &= bridges(z, (("steps", 700),))
     if {"release", "all"} & set(what): good &= release()
     print("ALL PASS" if good else "SOMETHING FAILED")
     sys.exit(not good)

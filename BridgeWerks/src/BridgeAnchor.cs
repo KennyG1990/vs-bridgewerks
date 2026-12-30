@@ -77,7 +77,7 @@ namespace BridgeWerks
         internal static string Kilos(double kg) => kg < 1000 ? Lang.Get("bridgewerks:kg", kg.ToString("0")) : Lang.Get("bridgewerks:tonnes", (kg / 1000).ToString("0.0#"));
 
         /// <summary>What a rigger wants to know: how far, how deep it hangs, what the deck weighs, how hard the ropes pull, and how much it bears.</summary>
-        static void Describe(ISpan sp, StringBuilder dsc)
+        void Describe(ISpan sp, StringBuilder dsc)
         {
             var meta = SpanMeta.Unpack(sp.Note);
             string style = sp.Spec.Style switch { SpanStyle.VBridge => "vbridge", SpanStyle.Suspension => meta.Truss ? "grand" : "suspension", _ => "deck" };
@@ -88,7 +88,7 @@ namespace BridgeWerks
             string rope = sp.Spec.Cable?.Chain == true ? "chain" : meta.Spliced ? "spliced" : "knotted";
             dsc.AppendLine(Lang.Get("bridgewerks:info-pull-" + rope, Kilos(sp.Tension / Rigger.Gravity), Kilos(hung.Breaks / Rigger.Gravity), Math.Round(sp.Strain * 100).ToString("0")));
             if (sp.State != SpanState.Intact) { dsc.AppendLine(Lang.Get("bridgewerks:info-torn")); return; }
-            double bears = Math.Floor(Rigger.Limit(sp, meta) / 10) * 10;
+            double bears = Math.Floor(Rigger.Limit(sp, meta, Api.World.BlockAccessor.GetWindSpeedAt(sp.LeftPoints[sp.LeftPoints.Count / 2]).Length() * 15) / 10) * 10;
             dsc.AppendLine(bears < 10 ? Lang.Get("bridgewerks:info-bears-nothing") : Lang.Get("bridgewerks:info-bears" + (sp.MainSag > 0 ? "-towers" : ""), Kilos(bears), Kilos(Math.Floor(Rigger.Moving(bears, sp.MainSag > 0) / 10) * 10)));
         }
     }
