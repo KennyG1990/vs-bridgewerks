@@ -124,7 +124,7 @@ namespace BridgeRobot
             for (; walkOwed > 0; walkOwed -= 1 / 30.0) foreach (var e in walkers) foreach (var b in e.SidedProperties.Behaviors) if (b is IPhysicsTickable t) { t.OnPhysicsTick(1f / 30); t.AfterPhysicsTick(1f / 30); }
             if ((wait -= Math.Min(.05, dt)) > 0) return;
             try { if (active.MoveNext()) { wait = Math.Max(0, wait + active.Current); return; } }
-            catch (Exception e) { Check("nothing is thrown", false, $"{e}"); }
+            catch (Exception e) { Check("nothing is thrown", false, $"{e.ToString().Replace("\r", "").Replace("\n", " | ")}"); }
             active = null; sapi.Event.UnregisterGameTickListener(tick);
             Say($"DONE {mode} pass={pass} fail={fail}");
         }
@@ -187,10 +187,11 @@ namespace BridgeRobot
         EntityAgent Creature(string code, Vec3d at, double kg = 0)
         {
             var type = sapi.World.GetEntityType(new AssetLocation(code)) ?? throw new Exception("no creature " + code); var e = (EntityAgent)sapi.World.ClassRegistry.CreateEntity(type);
-            e.Pos.SetPos(at); e.PositionBeforeFalling.Set(at); e.AlwaysActive = true; if (kg > 0) e.Properties.Weight = (float)kg; sapi.World.SpawnEntity(e); e.State = EnumEntityState.Active; return e;
+            e.Pos.SetPos(at); e.PositionBeforeFalling.Set(at); e.AlwaysActive = true; sapi.World.SpawnEntity(e); e.State = EnumEntityState.Active; if (kg > 0) e.Properties.Weight = (float)kg; return e;
         }
         /// <summary>So many kilograms on one spot of a bridge. The animal itself stays on the bank.</summary>
-        EntityAgent Load(ISpan s, double kg, double u = .5) { var e = Creature("game:chicken-hen", s.LeftPoints[0].AddCopy(-1, .3, 0), kg); loads[e] = (s, u); return e; }
+        /// <summary>Stands on the joint between two boards that is nearest to the spot, as in the check of the sums.</summary>
+        EntityAgent Load(ISpan s, double kg, double u = .5) { u = Math.Round(u * s.Stations) / s.Stations; var e = Creature("game:chicken-hen", s.LeftPoints[0].AddCopy(-1, .3, 0), kg); loads[e] = (s, u); return e; }
         void Unload(EntityAgent e) { loads.Remove(e); e.Die(EnumDespawnReason.Removed); }
 
         /// <summary>What a rigger works out: the pull in one cable from the weights, the span and the sag as it hangs there.</summary>
@@ -313,13 +314,13 @@ namespace BridgeRobot
             Bay(p0, s0, 5, BridgeAct.SpanDismantle); Check("and so does the first bridge", Same(had0, Has(p0)) && atlas.GetSpan(s0.Id) == null && !atlas.Ropes.Any(r => r.A.Cell != null && r.A.Cell.Equals(A(0))), $"before {Line(had0)}; after {Line(Has(p0))}");
 
             // --- too much for it: kilogram by kilogram until it goes
-            { var l = s14.LeftPoints; double kg = 40, creaks = 0; var (_, sag) = Textbook(s14, 0); double idle = s14.Strain; var on = Load(s14, kg); int snapped = -1; void Broke(ISpan b) { if (b.Id == s14.Id) snapped = 1; } atlas.SpanBroke += Broke;
-              for (; kg < 3000 && snapped < 0; kg += 40) { on.Properties.Weight = (float)kg; yield return .4; if (s14.Strain > BridgeSystem.Creaks && creaks == 0) creaks = kg; } atlas.SpanBroke -= Broke;
-              Check("a tight bridge of reed rope breaks when it carries too much, and creaks before", snapped > 0 && creaks > 0 && creaks < kg - 40, $"sag {sag:0.00} when empty, {100 * idle:0} % used by its own weight; creaks from {creaks:0} kg, broke at {kg - 40:0} kg, now {s14.State}"); Unload(on); }
+            { var l = s14.LeftPoints; double kg = 40, creaks = 0; var (_, sag) = Textbook(s14, 0); double idle = s14.Strain; var on = Load(s14, kg); int snapped = -1; var used = new List<double>(); void Broke(ISpan b) { if (b.Id == s14.Id) snapped = 1; } atlas.SpanBroke += Broke;
+              for (; kg < 3000 && snapped < 0; kg += 40) { on.Properties.Weight = (float)kg; yield return .4; if (snapped < 0) used.Add(s14.Strain); if (s14.Strain > BridgeSystem.Creaks && creaks == 0) creaks = kg; } atlas.SpanBroke -= Broke;
+              Check("a tight bridge of reed rope breaks when it carries too much, and creaks before", snapped > 0 && creaks > 0 && creaks < kg - 40, $"sag {sag:0.00} when empty, {100 * idle:0} % used by its own weight; creaks from {creaks:0} kg, broke at {kg - 40:0} kg, now {s14.State}; used before, in %: {string.Join(" ", used.Select(x => (100 * x).ToString("0", System.Globalization.CultureInfo.InvariantCulture)))}"); Unload(on); }
 
             // --- cut, on one side and then on the other
-            atlas.PartRope(s15.LeftRopeId, s15.Length * .7); yield return 1.5; var oneSide = s15.State; atlas.PartRope(s15.RightRopeId, s15.Length * .7); yield return 3; double hangs = s15.LeftPoints[0].Y - s15.LeftPoints[^1].Y;
-            Check("cut on one side it tilts, cut on both it hangs down", oneSide == SpanState.LeftCut && s15.State == SpanState.HangingFromA && hangs > 6, $"{oneSide}, then {s15.State}, its end {hangs:0.0} below the post");
+            atlas.PartRope(s15.LeftRopeId, s15.Length * .7); yield return 1.5; var oneSide = s15.State; atlas.PartRope(s15.RightRopeId, s15.Length * .7); var fell = new List<double>(); for (int i = 0; i < 16; i++) { yield return .5; fell.Add(s15.LeftPoints[0].Y - s15.LeftPoints[^1].Y); } double hangs = fell[^1];
+            Check("cut on one side it tilts, cut on both it hangs down", oneSide == SpanState.LeftCut && s15.State == SpanState.HangingFromA && hangs > 6, $"{oneSide}, then {s15.State}, its end below the post every half second: {string.Join(" ", fell.Select(x => x.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)))}");
             bridges.DismantleSpan(p15.Player, s15); Check("what is left of it can be taken down", atlas.GetSpan(s15.Id) == null && Has(p15).Any(k => k.Key.Contains("coil")), $"before {Line(had15)}; after {Line(Has(p15))}");
             sapi.World.BlockAccessor.BreakBlock(B(16, 12), null); yield return 2.5; Check("without its post it hangs from the other one", s16.State == SpanState.HangingFromA, $"{s16.State}");
 

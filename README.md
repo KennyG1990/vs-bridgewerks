@@ -68,7 +68,7 @@ Each of the two ropes pulls with
 in kilograms and blocks, with the load in the middle. A bridge of 20 blocks that hangs 3 deep, with a deck of 400 kg and a load of 600 kg: (50 + 150) × 20 ÷ 3 ÷ 2 = 667 kg in each rope. At the posts it is a little more, for there the ropes also hold the whole weight up.
 
 - **Twice as deep, half the pull.** A flat bridge is comfortable and weak.
-- **Tall towers make a suspension bridge strong.** Its sag is that of the main cable, from the saddles down to a little above the deck, a third of the distance at most. Towers of 12 instead of 4 blocks over a gap of 20 halve the pull.
+- **Tall towers make a suspension bridge strong.** Its sag is that of the main cable, from the saddles down to a little above the deck, at least a tenth and at most a third of the distance. Towers of 12 instead of 4 blocks over a gap of 20 halve the pull. Under low towers the deck is level and bears less than without them.
 - **Knots cost a third of a rope, spliced ends next to nothing, chain nothing at all.** A bridge is as strong as the coil says.
 - **At one edge of the deck a single rope carries nearly everything.** Walk in the middle.
 

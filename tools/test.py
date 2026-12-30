@@ -98,7 +98,7 @@ def bridges(robot_zip):
         for mode, most in (("all", 480), ("again", 180)):
             ended, text, errors = s.run(["/weather setprecip -1", "/weather acp 0", "/weather setw still", f"/bridgetest {mode}"], f"[bridgetest] DONE {mode}", most)
             lines = [l.split("[bridgetest] ", 1)[1] for l in text.splitlines() if "[bridgetest] " in l]
-            print("\n".join(l[:700] for l in lines), flush=True)
+            print("\n".join(l[:1500] for l in lines), flush=True)
             good &= tell(f"the run '{mode}' ends, without an error in the log", ended and not errors, f"{len(errors)} errors")
             print("\n".join(e[:400] for e in errors[:8]), flush=True)
             good &= any(l.startswith("PASS") for l in lines) and not any(l.startswith("FAIL") for l in lines)

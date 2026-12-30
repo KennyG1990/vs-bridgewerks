@@ -148,14 +148,25 @@ namespace BridgeWerks
             if (preview.Breaks <= 0 || across < 2) return "";
             var post = capi.World.Player.CurrentBlockSelection?.Position is { } at && capi.World.BlockAccessor.GetBlock(at) is BlockAnchor ? at : null;
             if (outlook.Says != null && outlook.Across == across && outlook.Rise == rise && Equals(outlook.Post, post)) return outlook.Says;
-            double length = Math.Sqrt(across * across + rise * rise) * 1.06 + .15;
-            // With a saddle over both posts it will be a suspension bridge, and that is as strong as its towers are tall.
-            double main = 0, towerRise = 0; var ba = capi.World.BlockAccessor;
-            if (post != null && BridgeSystem.SaddleOver(ba, new BlockPos((int)Math.Floor(a.X), (int)Math.Floor(a.Y), (int)Math.Floor(a.Z), post.dimension)) is { } sa && BridgeSystem.SaddleOver(ba, post) is { } sb)
-                (main, towerRise) = (Rigger.MainSag(across, (sa.Y - Math.Floor(a.Y) + sb.Y - post.Y) / 2), sb.Y - sa.Y);
+
+            // With a saddle over both banks it will be a suspension bridge, and that is as strong as its towers are tall. On the way over, the other tower is taken to be like this one.
+            double main = 0, towerRise = 0; string says = "hint-outlook";
+            if (TowerOver(new BlockPos((int)Math.Floor(a.X), (int)Math.Floor(a.Y), (int)Math.Floor(a.Z), 0)) is { } here && (post == null ? here : TowerOver(post)) is { } there)
+            {
+                (main, towerRise) = (Rigger.MainSag(across, here, there), post == null ? 0 : rise + there - here);
+                if (post == null) says = "hint-outlook-towers";
+            }
+            double length = Math.Sqrt(across * across + rise * rise) * (main > 0 ? 1.015 : 1.06) + .15;
             double kg = Rigger.Bears(new Rigger.Hung(across, rise, length, 2, length * (18 * preview.Width / 1.4 + 2 * preview.KgPerBlock), preview.Breaks, preview.Stretch), main, towerRise);
-            outlook = (across, rise, post?.Copy(), kg < 10 ? Lang.Get("bridgewerks:hint-outlook-none") : Lang.Get("bridgewerks:hint-outlook", AnchorEntity.Kilos(Math.Floor(kg / 10) * 10)));
+            outlook = (across, rise, post?.Copy(), kg < 10 ? Lang.Get("bridgewerks:hint-outlook-none") : Lang.Get("bridgewerks:" + says, AnchorEntity.Kilos(Math.Floor(kg / 10) * 10)));
             return outlook.Says;
+        }
+
+        /// <summary>How high the saddle over a post, or over the second post of the same bank, holds the main cable over the knots of the deck.</summary>
+        double? TowerOver(BlockPos post)
+        {
+            var ba = capi.World.BlockAccessor; var at = BridgeSystem.SaddleOver(ba, post) ?? (BridgeSystem.SiblingOf(ba, post) is { } beside ? BridgeSystem.SaddleOver(ba, beside) : null);
+            return at != null && ba.GetBlock(at) is BlockSaddle s ? at.Y + s.CableSeatY - post.Y - .78 : null;
         }
 
         void OnMouseDown(MouseEvent e)
@@ -204,21 +215,25 @@ namespace BridgeWerks
             }
 
             // 2. Protect bridge backing cables from accidental RopeWerks single-cable CoilUp: Ctrl+RMB on any span routes to clean bridge dismantle!
-            // With something in the hand only at the knots, where RopeWerks would coil up a single cable.
-            if (ctrl && (stack == null || aimedSpan == null))
+            // With something in the hand only at the knots, where RopeWerks would coil up a single cable. Nothing behind a block counts, and no bridge behind another rope.
+            bool ctrlKey = capi.Input.KeyboardKeyStateRaw[(int)GlKeys.ControlLeft] || capi.Input.KeyboardKeyStateRaw[(int)GlKeys.ControlRight] || capi.Input.KeyboardKeyState[(int)GlKeys.ControlLeft] || capi.Input.KeyboardKeyState[(int)GlKeys.ControlRight];
+            if (stack == null ? ctrl : ctrlKey && aimedSpan == null)
             {
                 var eye = me.Pos.XYZ.AddCopy(me.LocalEyePos.X, me.LocalEyePos.Y, me.LocalEyePos.Z);
                 var view = me.Pos.GetViewVector();
                 var look = new Vec3d(view.X, view.Y, view.Z);
-                double reach = Math.Min(BridgeSystem.Reach, capi.World.Player.WorldData.PickingRange);
+                double best = Math.Min(BridgeSystem.Reach, capi.World.Player.WorldData.PickingRange);
+                if (bsel is { Position: { } wall, HitPosition: { } h } && !atlas.TryFindAboard(wall, out _, out _)) best = Math.Min(best, new Vec3d(wall.X + h.X, wall.InternalY + h.Y, wall.Z + h.Z).DistanceTo(eye) + .35);
                 ISpan hitSpan = null;
-                double best = reach;
-                foreach (var sp in atlas.Spans)
+                if (stack == null) foreach (var sp in atlas.Spans) if (sp.Nearest(eye, look, best, out _, out _, out double away)) { best = away; hitSpan = sp; }
+                IRope hit = null; double hitAlong = 0, close = 1;
+                foreach (var rope in atlas.Ropes)
                 {
-                    if (stack == null && sp.Nearest(eye, look, best, out _, out _, out double away)) { best = away; hitSpan = sp; }
-                    foreach (var cable in new[] { sp.LeftRopeId, sp.RightRopeId })
-                        if (cable != Guid.Empty && atlas.GetRope(cable) is { } rope && rope.Nearest(eye, look, best, out double along, out double near, out double beside) && beside < .3 + near * .025 && (stack == null || along < .6 || along > rope.Length - .6)) { best = near; hitSpan = sp; }
+                    if (!rope.Nearest(eye, look, best, out double along, out double near, out double beside)) continue;
+                    double wide = Math.Max(rope.Spec.Thickness / 2 + .05, along < .35 || along > rope.Length - .35 ? .25 : 0) + near * .025;
+                    if (beside / wide < close) (close, hit, hitAlong) = (beside / wide, rope, along);
                 }
+                if (hit != null) hitSpan = stack == null || hitAlong < .6 || hitAlong > hit.Length - .6 ? atlas.Spans.FirstOrDefault(sp => sp.LeftRopeId == hit.Id || sp.RightRopeId == hit.Id) : null;
                 if (hitSpan != null)
                 {
                     e.Handled = true;

@@ -50,12 +50,26 @@ static class Sums
             double len = span * 1.015; var r = new Ribbon(2, 1.4, len, .35, 18, 39240, .08);
             r.Lay(new V3(0, 0, 0), new V3(0, 0, 1.4), new V3(span, 0, 0), new V3(span, 0, 1.4), null, new[] { new V3(0, tall, 0), new V3(0, tall, 1.4), new V3(span, tall + more, 0), new V3(span, tall + more, 1.4) });
             double spot = Joint(r, .5), real = Still(r, kg, spot), sum = Rigger.Slung(new Rigger.Hung(span, 0, len, 2, len * (18 + .7), 39240, .08), r.MainSag, kg, spot, more); var p = Hang(span, span * 1.06, 0, .35, 18, 39240, .08);
-            guess = Math.Max(guess, Math.Abs(r.MainSag - Rigger.MainSag(span, tall + more / 2)));
+            guess = Math.Max(guess, Math.Abs(r.MainSag - Rigger.MainSag(span, tall, tall + more)));
             string what = FormattableString.Invariant($"{span:0} blocks, towers {tall:0} and {tall + more:0}, {kg:0} kg: {real / 9.81:0} kg in the physics, {sum / 9.81:0} by the sum, {Still(p, kg, spot) / 9.81:0} on a plain bridge with 6 % more rope"); if (kg == 2000) Console.WriteLine("     " + what);
             if (Math.Abs(100 * (sum / real - 1)) > Math.Abs(slung)) { slung = 100 * (sum / real - 1); whereOff = what; }
         }
         Check("the hint takes the same sag for the main cable as the physics", guess < .01, $"farthest apart {guess:0.000} blocks");
         Check("the pull in the main cable of a suspension bridge", Math.Abs(slung) < 8, $"farthest off {slung:0.0} %, {whereOff}");
+        // What it bears, with its deck laid bay by bay from both ends as somebody does it, and then a load that grows slowly until something parts. Low towers as well, whose main cable runs down beside the deck.
+        double over = 0, under = 0; string whereOver = "", whereUnder = "";
+        foreach (var (span, tall, more) in new[] { (20.0, 2.0, 0.0), (20, 4, 0), (20, 12, 0), (40, 3, 0), (40, 8, 0), (40, 10, 8), (60, 3, 0), (60, 24, -12), (80, 4, 0) }) foreach (double at in new[] { .5, .25 })
+        {
+            double len = span * 1.015 + .15; var r = new Ribbon(2, 1.4, len, .35, 18, 39240, .08); var deck = new bool[r.N];
+            r.Lay(new V3(0, 0, 0), new V3(0, 0, 1.4), new V3(span, 0, 0), new V3(span, 0, 1.4), deck, new[] { new V3(0, tall, 0), new V3(0, tall, 1.4), new V3(span, tall + more, 0), new V3(span, tall + more, 1.4) });
+            void Wait(double seconds) { for (double t = 0; t < seconds; t += .025) r.Step(.025, default); }
+            Wait(4); for (int i = 0; i < (r.N + 1) / 2; i++) { deck[i] = deck[r.N - 1 - i] = true; r.SetPlanks(deck); Wait(.5); } Wait(6);
+            double on = 0, spot = Joint(r, at), says = Rigger.Bears(new Rigger.Hung(span, 0, len, 2, len * 18.7, 39240, .08), r.MainSag, more); while (r.State == 0 && on < 12000) { on += 4; r.AddRiderLoad(spot, 0, on); r.Step(.025, default); }
+            string what = FormattableString.Invariant($"{span:0} blocks, towers {tall:0} and {tall + more:0}, load at {at:0.00}: {on:0} kg in the physics, {says:0} by the sum"); double off = 100 * (says / on - 1);
+            if (off > over || whereOver == "") (over, whereOver) = (off, what); if (at == .5 && off < under) (under, whereUnder) = (off, what);
+        }
+        Check("a suspension bridge never bears less than the post says", over < 1, $"at most {over:0.0} % too much, {whereOver}");
+        Check("and in the middle hardly more", under > -10, $"at most {-under:0.0} % too little, {whereUnder}");
         double Mid(double slack) => Rigger.Bears(new Rigger.Hung(20, 0, 20 * slack, 2, 390, 39240, .08));
         Check("more sag bears more", Mid(1.12) > Mid(1.06) && Mid(1.06) > Mid(1.02), $"{Mid(1.02):0}, {Mid(1.06):0}, {Mid(1.12):0} kg with 2, 6 and 12 % more rope than span");
         var clock = Stopwatch.StartNew(); for (int i = 0; i < 200; i++) Mid(1.06 + i * 1e-4); Check("it costs nothing to look at a post", clock.Elapsed.TotalMilliseconds / 200 < 2, $"{clock.Elapsed.TotalMilliseconds / 200:0.00} ms for one sum");
