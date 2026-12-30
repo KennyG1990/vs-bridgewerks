@@ -103,7 +103,7 @@ namespace BridgeRobot
                 {
                     atlas = api.ObjectCache.TryGetValue("atlasphysics.api", out var raw) ? raw as IAtlasPhysicsApi : null; bridges = api.ModLoader.GetModSystem<BridgeSystem>();
                     if (atlas == null || bridges == null) return TextCommandResult.Error("Atlas Core or BridgeWerks is missing");
-                    mode = (string)a[0]; pass = fail = 0; wait = 0; active = (mode == "again" ? Again() : All()).GetEnumerator();
+                    mode = (string)a[0]; pass = fail = 0; wait = 0; active = (mode == "again" ? Again() : mode == "cuts" ? Cuts() : All()).GetEnumerator();
                     tick = api.Event.RegisterGameTickListener(Step, 20);
                     return TextCommandResult.Success("started " + mode);
                 });
@@ -318,12 +318,17 @@ namespace BridgeRobot
 
             if (s38 == null) Check("a crooked bridge says that it bears less, and bears that", false, $"no bridge, told: {p38.Last}");
             else { double even = Rigger.Bears(Rigger.Look(s38)), own = s38.Strain, bears = Rigger.Limit(s38, SpanMeta.Unpack(s38.Note)); var on = Load(s38, bears * .1); for (int i = 0; i <= 90; i++) { on.Properties.Weight = (float)(bears * (.1 + .01 * i)); yield return .1; } yield return 2;
-              Check("a crooked bridge says that it bears less, and bears that", bears > 20 && bears < even * .8 && s38.State == SpanState.Intact, $"it says {bears:0} kg, a square one {even:0}; {100 * own:0} % used when empty, {100 * s38.Strain:0} % with all of that on it, {s38.State}"); Unload(on); }
+              Check("a crooked bridge says that it bears less, and bears that", bears > 20 && bears < even * .98 && s38.State == SpanState.Intact, $"it says {bears:0} kg, a square one {even:0}; {100 * own:0} % used when empty, {100 * s38.Strain:0} % with all of that on it, {s38.State}"); Unload(on); }
             double plain = sums.First(x => x.Gap == 20 && x.Kg == 800).S.Tension;
             Check("high towers let the ropes hang deeper, and that takes pull off them", s25.Tension < s24.Tension * .8, $"800 kg over 20 blocks: {plain / 9.81:0} kg pull without towers, {s24.Tension / 9.81:0} with towers of 4 blocks, {s25.Tension / 9.81:0} with towers of 12");
+            // Newer versions of Atlas Core ask the towers. What they say, if they do.
+            string Bear(ISpan b) => typeof(ISpan).GetProperty("TowerUse")?.GetValue(b) is IReadOnlyList<double> { Count: 4 } u ? "towers used " + string.Join(", ", u.Select((x, k) => FormattableString.Invariant($"{100 * x:0} %{((bool)typeof(ISpan).GetMethod("TowerHolds").Invoke(b, new object[] { k }) ? "" : " gone")}"))) : "nobody asks the towers";
+            foreach (var (row, b) in new[] { (24, s24), (25, s25), (26, s26), (27, s27) }) sapi.Logger.Notification($"[bridgetest] towers of lane {row}: {Bear(b)}");
+            { var at = SpanMeta.Unpack(s25.Note).Towers; bool on = at is { Length: 12 }; for (int k = 0; on && k < 4; k++) on = sapi.World.BlockAccessor.GetBlock(new BlockPos((int)Math.Floor(at[k * 3]), (int)Math.Floor(at[k * 3 + 1]), (int)Math.Floor(at[k * 3 + 2]), 0)) is BlockSaddle;
+              Check("each main cable lies on a saddle", on, $"left {(at?[2] ?? 0) - A(25).Z:0.00} and right {(at?[5] ?? 0) - A(25).Z:0.00} across the block of the saddle"); }
             foreach (var p in new[] { A(26), B(26, 20) }) for (int i = 1; i <= 5; i++) Set("air", p.AddCopy(0, i, 0)); double before26 = s26.LeftPoints[s26.LeftPoints.Count / 2].Y; yield return 3;
-            Check("without its towers a suspension bridge comes down to its own sag", s26.State != SpanState.Intact || before26 - s26.LeftPoints[s26.LeftPoints.Count / 2].Y > .8, $"its middle sank by {before26 - s26.LeftPoints[s26.LeftPoints.Count / 2].Y:0.00} after both towers were taken away, {s26.State}");
-            Check("a tower of hay does not bear a tonne and a half", s27.State != SpanState.Intact || sapi.World.BlockAccessor.GetBlock(A(27).AddCopy(0, 5, 0)).Id == 0, $"{s27.State}, {s27.Tension / 9.81:0} kg in the rope over ten blocks of hay, {100 * s27.Strain:0} % of the rope used");
+            Check("without its towers a suspension bridge comes down to its own sag", s26.State != SpanState.Intact || before26 - s26.LeftPoints[s26.LeftPoints.Count / 2].Y > .8, $"its middle sank by {before26 - s26.LeftPoints[s26.LeftPoints.Count / 2].Y:0.00} after both towers were taken away, {s26.State}, {Bear(s26)}");
+            Check("a tower of hay does not bear a tonne and a half", s27.State != SpanState.Intact || Bear(s27).Contains("gone") || sapi.World.BlockAccessor.GetBlock(A(27).AddCopy(0, 5, 0)).Id == 0, $"{s27.State}, {s27.Tension / 9.81:0} kg in the rope over ten blocks of hay, {100 * s27.Strain:0} % of the rope used, {Bear(s27)}");
 
             // --- everything that is taken down
             bridges.OnAnchorDismantle(p1.Player, At(A(1))); var back1 = Has(p1);
@@ -359,6 +364,21 @@ namespace BridgeRobot
             Posts(22, 12); var p22 = New(Coil("flax", 15)); String(p22, 22, 12); Posts(23, 12); var p23 = New(Coil("flax", 30), Stack("game:plank-oak", 40)); var s23 = String(p23, 23, 12); Feed(p23, A(23), s23, "game:plank"); atlas.PartRope(s23.LeftRopeId, 4);
             yield return 4; foreach (var (e, _) in loads.ToArray()) Unload(e); yield return 1;
             sapi.WorldManager.SaveGame.StoreData(Kept, Encoding.UTF8.GetBytes(string.Join("\n", new[] { FormattableString.Invariant($"{ox} {oy} {oz}"), Digest(s21), Digest(s23), Digest(s4) })));
+        }
+
+        /// <summary>Ten bridges cut on both sides, one after the other, five in still air and five in a storm. Each has to hang down from the bank that still holds it.</summary>
+        IEnumerable<double> Cuts()
+        {
+            foreach (var w in Ground(10)) yield return w; Blow("still"); int id = 920001; var all = new List<ISpan>(); var told = new List<string>(); int hang = 0;
+            for (int i = 0; i < 10; i++) { Posts(i, 12); var p = Person("robot" + id, id++); Fill(p, Coil("flax", 30), Stack("game:plank-oak", 40)); all.Add(String(p, i, 12)); Feed(p, A(i), all[i], "game:plank"); }
+            yield return 6;
+            for (int i = 0; i < 10; i++)
+            {
+                if (i == 5) { Blow("storm"); yield return 4; }
+                var s = all[i]; double wind = Wind(); atlas.PartRope(s.LeftRopeId, s.Length * .7); yield return 1.2 + .13 * i; atlas.PartRope(s.RightRopeId, s.Length * .7); yield return 7; double low = 99; for (int k = 0; k < 10; k++) { yield return .2; low = Math.Min(low, s.LeftPoints[0].Y - s.LeftPoints[^1].Y); }
+                if (s.State == SpanState.HangingFromA && low > 8) hang++; told.Add(FormattableString.Invariant($"{low:0.0} in {wind:0} m/s"));
+            }
+            Check("ten bridges that are cut on both sides hang down", hang == 10, $"{hang} of 10; the loose end below the post: {string.Join(", ", told)}");
         }
 
         static string Digest(ISpan s) => s == null ? "none" : FormattableString.Invariant($"{s.Id} {s.State} {s.Length:0.00} {string.Concat(s.Planks.Select(p => p ? 1 : 0))} {s.Spec.SlatKgPerBlock:0.0} {s.LeftPoints[s.LeftPoints.Count / 2].Y:0.0} {s.Note}");

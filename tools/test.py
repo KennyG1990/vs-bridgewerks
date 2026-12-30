@@ -1,6 +1,6 @@
 """Checks BridgeWerks on a throw-away server of its own, without a window and without touching anybody's worlds.
-Usage: test.py [sums|bridges|release|all]. sums needs no game: the rigger's sums against the span physics of Atlas Core, in seconds. ATLAS_CORE and ROPEWERKS point at the sources to build against, BUILD_AS keeps a second build beside the first.
-bridges: strings, decks, loads, cuts and takes down bridges, starts the server again and looks at what is left. release: what is in the ZIP, and does it start with nothing but itself and what it needs."""
+Usage: test.py [sums|bridges|cuts|release|all]. sums needs no game: the rigger's sums against the span physics of Atlas Core, in seconds. ATLAS_CORE and ROPEWERKS point at the sources to build against, BUILD_AS keeps a second build beside the first.
+bridges: strings, decks, loads, cuts and takes down bridges, starts the server again and looks at what is left. cuts: ten bridges cut on both sides, in still air and in a storm. release: what is in the ZIP, and does it start with nothing but itself and what it needs."""
 import hashlib, json, os, re, shutil, socket, sqlite3, subprocess, sys, tempfile, time, zipfile
 from pathlib import Path
 
@@ -91,11 +91,11 @@ def tell(name, ok, how=""):
     return bool(ok)
 
 
-def bridges(robot_zip):
+def bridges(robot_zip, modes=(("all", 480), ("again", 180))):
     s = Server([DIST / f"{n}.zip" for n in ("atlasphysics", "ropewerks", "bridgewerks")] + [robot_zip])
     good = True
     try:
-        for mode, most in (("all", 480), ("again", 180)):
+        for mode, most in modes:
             ended, text, errors = s.run([f"/bridgetest {mode}"], f"[bridgetest] DONE {mode}", most)
             lines = [l.split("[bridgetest] ", 1)[1] for l in text.splitlines() if "[bridgetest] " in l]
             print("\n".join(l[:1500] for l in lines), flush=True)
@@ -149,6 +149,7 @@ if __name__ == "__main__":
         z = robot()
         if what == ["build"]: sys.exit()
     if {"bridges", "all"} & set(what): good &= bridges(z)
+    if "cuts" in what: good &= bridges(z, (("cuts", 400),))
     if {"release", "all"} & set(what): good &= release()
     print("ALL PASS" if good else "SOMETHING FAILED")
     sys.exit(not good)
