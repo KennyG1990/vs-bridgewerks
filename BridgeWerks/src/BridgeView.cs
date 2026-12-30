@@ -321,6 +321,8 @@ namespace BridgeWerks
                     }
                 }
                 for (int i = 0; i < sp.Planks.Length; i++) if (sp.Planks[i]) h = h * 31 + (i + 7);
+                // A main cable that came off, and towers that a ship carries away.
+                for (int k = 0; k < sp.TowerTops.Count; k++) { var top = sp.TowerTops[k]; h = h * 31 + (sp.TowerHolds(k) ? 1 : 0); h = h * 31 + (long)Math.Round((top.X + 3 * top.Y + 7 * top.Z) * 50); }
                 return h;
             }
         }
@@ -531,12 +533,14 @@ namespace BridgeWerks
             }
 
             // 4. Sweeping Golden Gate Overhead Main Cables, Cable-Band Clamps, Vertical Suspenders & Diagonal Backstays
-            if (isSuspension && meta.Towers is { Length: >= 12 } tw)
+            // A cable that came off its tower is gone with its hangers and its stays.
+            var slung = isSuspension ? Rigger.Slung(sp) : default;
+            if ((slung.Left || slung.Right) && Rigger.Tops(sp, meta) is { } tw)
             {
-                var tAL = new Vec3d(tw[0], tw[1], tw[2]) - t.Origin;
-                var tAR = new Vec3d(tw[3], tw[4], tw[5]) - t.Origin;
-                var tBL = new Vec3d(tw[6], tw[7], tw[8]) - t.Origin;
-                var tBR = new Vec3d(tw[9], tw[10], tw[11]) - t.Origin;
+                var tAL = tw[0] - t.Origin;
+                var tAR = tw[1] - t.Origin;
+                var tBL = tw[2] - t.Origin;
+                var tBR = tw[3] - t.Origin;
 
                 // The cable that is drawn is the one that is calculated. Between low towers it comes down to the deck, and there it runs past it on the outside.
                 double overSag = sp.MainSag;
@@ -566,23 +570,23 @@ namespace BridgeWerks
                     double s0 = (double)i / n, s1 = (double)(i + 1) / n;
                     var oL0 = Over(tAL, tBL, s0, lPts[i], rPts[i]); var oL1 = Over(tAL, tBL, s1, lPts[i + 1], rPts[i + 1]);
                     var oR0 = Over(tAR, tBR, s0, rPts[i], lPts[i]); var oR1 = Over(tAR, tBR, s1, rPts[i + 1], lPts[i + 1]);
-                    AddTubeSegment(ropeBuf, oL0, oL1, mainRad, ropeSkin);
-                    AddTubeSegment(ropeBuf, oR0, oR1, mainRad, ropeSkin);
+                    if (slung.Left) AddTubeSegment(ropeBuf, oL0, oL1, mainRad, ropeSkin);
+                    if (slung.Right) AddTubeSegment(ropeBuf, oR0, oR1, mainRad, ropeSkin);
 
                     if (i > 0 && (i % clampStep == 0 || !isGrand))
                     {
                         var dL = lPts[i] - t.Origin;
                         var dR = rPts[i] - t.Origin;
-                        AddTubeSegment(ropeBuf, dL, oL0, hangRad, ropeSkin);
-                        AddTubeSegment(ropeBuf, dR, oR0, hangRad, ropeSkin);
+                        if (slung.Left) AddTubeSegment(ropeBuf, dL, oL0, hangRad, ropeSkin);
+                        if (slung.Right) AddTubeSegment(ropeBuf, dR, oR0, hangRad, ropeSkin);
 
                         // Painted riveted steel cable-band clamps wrapping the sweeping main cable at every suspender joint
                         if (isGrand)
                         {
                             var dirL = (oL1 - Over(tAL, tBL, Math.Max(0, (double)(i - 1) / n), lPts[i - 1], rPts[i - 1]));
                             if (dirL.Length() > 1e-4) dirL.Normalize(); else dirL = new Vec3d(0, 0, 1);
-                            AddCollar(metalBuf, oL0, dirL, mainRad * 1.55, 0.26, metalSkin);
-                            AddCollar(metalBuf, oR0, dirL, mainRad * 1.55, 0.26, metalSkin);
+                            if (slung.Left) AddCollar(metalBuf, oL0, dirL, mainRad * 1.55, 0.26, metalSkin);
+                            if (slung.Right) AddCollar(metalBuf, oR0, dirL, mainRad * 1.55, 0.26, metalSkin);
                         }
                     }
                 }
@@ -595,18 +599,18 @@ namespace BridgeWerks
                     var bBL = new Vec3d(bs[6], bs[7], bs[8]) - t.Origin;
                     var bBR = new Vec3d(bs[9], bs[10], bs[11]) - t.Origin;
 
-                    AddSweepingBackstay(tAL, bAL, mainRad, hangRad, isGrand, ropeSkin, metalSkin, t.Origin, lPts[0].Y);
-                    AddSweepingBackstay(tAR, bAR, mainRad, hangRad, isGrand, ropeSkin, metalSkin, t.Origin, rPts[0].Y);
-                    AddSweepingBackstay(tBL, bBL, mainRad, hangRad, isGrand, ropeSkin, metalSkin, t.Origin, lPts[n].Y);
-                    AddSweepingBackstay(tBR, bBR, mainRad, hangRad, isGrand, ropeSkin, metalSkin, t.Origin, rPts[n].Y);
+                    if (slung.Left) AddSweepingBackstay(tAL, bAL, mainRad, hangRad, isGrand, ropeSkin, metalSkin, t.Origin, lPts[0].Y);
+                    if (slung.Right) AddSweepingBackstay(tAR, bAR, mainRad, hangRad, isGrand, ropeSkin, metalSkin, t.Origin, rPts[0].Y);
+                    if (slung.Left) AddSweepingBackstay(tBL, bBL, mainRad, hangRad, isGrand, ropeSkin, metalSkin, t.Origin, lPts[n].Y);
+                    if (slung.Right) AddSweepingBackstay(tBR, bBR, mainRad, hangRad, isGrand, ropeSkin, metalSkin, t.Origin, rPts[n].Y);
                 }
                 else
                 {
                     // Classic tower-to-anchor backstays when no separate shoreline anchorage was placed
-                    AddTubeSegment(ropeBuf, lPts[0] - t.Origin, tAL, mainRad, ropeSkin);
-                    AddTubeSegment(ropeBuf, rPts[0] - t.Origin, tAR, mainRad, ropeSkin);
-                    AddTubeSegment(ropeBuf, lPts[n] - t.Origin, tBL, mainRad, ropeSkin);
-                    AddTubeSegment(ropeBuf, rPts[n] - t.Origin, tBR, mainRad, ropeSkin);
+                    if (slung.Left) AddTubeSegment(ropeBuf, lPts[0] - t.Origin, tAL, mainRad, ropeSkin);
+                    if (slung.Right) AddTubeSegment(ropeBuf, rPts[0] - t.Origin, tAR, mainRad, ropeSkin);
+                    if (slung.Left) AddTubeSegment(ropeBuf, lPts[n] - t.Origin, tBL, mainRad, ropeSkin);
+                    if (slung.Right) AddTubeSegment(ropeBuf, rPts[n] - t.Origin, tBR, mainRad, ropeSkin);
                 }
             }
 

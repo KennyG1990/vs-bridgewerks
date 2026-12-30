@@ -71,11 +71,15 @@ namespace BridgeWerks
         }
 
         /// <summary>The hardest pull in one main cable of a suspension bridge, in newtons. Its many hangers keep it in shape, so the sag stays what it is. From towers of different height it pulls harder at the higher one. A heavy load near a tall tower hangs on a single hanger, and that is a rope of the same kind.</summary>
-        public static double Slung(Hung b, double sag, double loadKg, double at = .5, double towerRise = 0)
+        public static double Slung(Hung b, double sag, double loadKg, double at = .5, double towerRise = 0) =>
+            Math.Max((loadKg + b.DeadKg * .95 / Math.Max(.5, b.Span)) * Gravity / b.Ropes, AtTheTop(b, sag, loadKg, at, towerRise));
+
+        /// <summary>The same for the cable alone, without its hangers: with this it pulls at the higher one of its two towers.</summary>
+        public static double AtTheTop(Hung b, double sag, double loadKg, double at = .5, double towerRise = 0)
         {
             double s = Math.Max(.5, b.Span), slope = towerRise / s, q = b.DeadKg * Gravity / b.Ropes, p = loadKg * Gravity / b.Ropes, a = Math.Clamp(at, .02, .98), longer = Math.Sqrt(1 + slope * slope);
             double level = (q * s / 8 + p * s * Math.Min(a, 1 - a) / 2) * longer / sag, left = q / 2 + p * (1 - a) - level * slope, right = q / 2 + p * a + level * slope;
-            return Math.Max(p + q * .95 / s, Math.Sqrt(level * level + Math.Max(left * left, right * right)));
+            return Math.Sqrt(level * level + Math.Max(left * left, right * right));
         }
 
         /// <summary>
@@ -101,10 +105,11 @@ namespace BridgeWerks
         /// <summary>How many kilograms more it bears at rest, on the middle line of the deck, wherever along the bridge they stand. Nothing if the deck alone is too much.</summary>
         /// <param name="harder">How many times as hard its ropes pull as they should with that deck, because it hangs crooked and pulls at itself.</param>
         /// <param name="besides">What pulls at each rope besides the deck, in newtons: the wind, or somebody who is on it already.</param>
-        public static double Bears(Hung b, double mainSag = 0, double towerRise = 0, double harder = 1, double besides = 0)
+        /// <param name="towers">How hard one main cable may pull at its towers before the weaker one gives way, in newtons.</param>
+        public static double Bears(Hung b, double mainSag = 0, double towerRise = 0, double harder = 1, double besides = 0, double towers = double.PositiveInfinity)
         {
             double hold = (b.Breaks - besides) / Math.Max(1, harder); var spots = mainSag > 0 ? new[] { .5, towerRise > 0 ? .94 : .06 } : b.Laid == null ? new[] { .5, .2, .06 } : new[] { .5, .06, .2, .35, .65, .8, .94 };
-            bool Holds(double kg) { foreach (double at in spots) if ((mainSag > 0 ? Slung(b, mainSag, kg, at, towerRise) : With(b, kg, at).Pull) >= hold) return false; return true; }
+            bool Holds(double kg) { foreach (double at in spots) if (mainSag > 0 && AtTheTop(b, mainSag, kg, at, towerRise) >= towers || (mainSag > 0 ? Slung(b, mainSag, kg, at, towerRise) : With(b, kg, at).Pull) >= hold) return false; return true; }
             if (!Holds(0)) return 0;
             double lo = 0, hi = b.Breaks * b.Ropes / Gravity * 2;
             for (int i = 0; i < 17; i++) { double m = (lo + hi) / 2; if (Holds(m)) lo = m; else hi = m; }

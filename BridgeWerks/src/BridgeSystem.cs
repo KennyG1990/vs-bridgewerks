@@ -107,6 +107,7 @@ namespace BridgeWerks
             Atlas.SpanBroke += OnSpanBroke;
             Atlas.SpanCableCut += OnSpanCableCut;
             Atlas.SpanEndCameOff += OnSpanEndCameOff;
+            Atlas.SpanTowerGaveWay += OnSpanTowerGaveWay;
         }
 
         public override void Dispose()
@@ -116,6 +117,7 @@ namespace BridgeWerks
                 Atlas.SpanBroke -= OnSpanBroke;
                 Atlas.SpanCableCut -= OnSpanCableCut;
                 Atlas.SpanEndCameOff -= OnSpanEndCameOff;
+                Atlas.SpanTowerGaveWay -= OnSpanTowerGaveWay;
             }
             activeStringing.Clear();
             watched.Clear();
@@ -612,6 +614,8 @@ namespace BridgeWerks
             public bool Stepped, Grand;
             public string Paint;
             public List<Vec3d> Towers, Backstays;
+            /// <summary>The same tops, each with the saddle its cable lies on. So Atlas Core knows which tower has to bear it, also when two cables share a saddle.</summary>
+            public List<RopeEnd> Tops;
         }
 
         /// <summary>One cable of a rope bridge, with the sag that it begins with.</summary>
@@ -645,6 +649,7 @@ namespace BridgeWerks
 
             List<Vec3d> towers = null;
             List<Vec3d> backstays = null;
+            List<RopeEnd> tops = null;
             bool isGrand = false;
             string paint = null;
 
@@ -660,12 +665,14 @@ namespace BridgeWerks
                     (l, r) = (mid.AddCopy(-across.X * 0.5, 0, -across.Z * 0.5), mid.AddCopy(across.X * 0.5, 0, across.Z * 0.5));
                 }
                 Apart(ref tAL, ref tAR, offA); Apart(ref tBL, ref tBR, offB);
+                var on = new[] { posAL, posAR, posBL, posBR }.Select(p => SaddleOver(sapi.World.BlockAccessor, p)).ToArray();
 
                 // Keep tower left/right aligned with deck left/right (never crossed)
-                if ((tAR - tAL).Dot(offA) < 0) (tAL, tAR) = (tAR, tAL);
-                if ((tBR - tBL).Dot(offB) < 0) (tBL, tBR) = (tBR, tBL);
+                if ((tAR - tAL).Dot(offA) < 0) (tAL, tAR, on[0], on[1]) = (tAR, tAL, on[1], on[0]);
+                if ((tBR - tBL).Dot(offB) < 0) (tBL, tBR, on[2], on[3]) = (tBR, tBL, on[3], on[2]);
 
                 towers = new List<Vec3d> { tAL, tAR, tBL, tBR };
+                tops = towers.Select((at, k) => Atlas.TryFindAboard(on[k], out var ship, out var cell) ? RopeEnd.ToBody(ship.Id, ship.WorldToLocal(at), cell) : RopeEnd.ToWorld(at, on[k].Copy())).ToList();
 
                 double avgTowerH = ((tAL.Y + tAR.Y) * 0.5 - (wAL.Y + wAR.Y) * 0.5 + (tBL.Y + tBR.Y) * 0.5 - (wBL.Y + wBR.Y) * 0.5) * 0.5;
                 isGrand = gAL || gAR || gBL || gBR || avgTowerH >= 6.0;
@@ -722,7 +729,7 @@ namespace BridgeWerks
             double deckSpanLen = towers is { Count: >= 4 }
                 ? (isGrand ? Math.Round(chord * 1.008 + 0.06, 2) : Math.Round(chord * 1.015 + 0.08, 1))
                 : CableFor(chord);
-            return new Lay { AL = aL, AR = aR, BL = bL, BR = bR, Width = actualWidth, Length = deckSpanLen, Chord = chord, Stepped = stepped, Grand = isGrand, Paint = paint, Towers = towers, Backstays = backstays };
+            return new Lay { AL = aL, AR = aR, BL = bL, BR = bR, Width = actualWidth, Length = deckSpanLen, Chord = chord, Stepped = stepped, Grand = isGrand, Paint = paint, Towers = towers, Tops = tops, Backstays = backstays };
         }
 
         /// <summary>Makes a bridge of ropes that hang there already, and of what comes from the bag. What is left over of them comes back at once.</summary>
@@ -775,7 +782,7 @@ namespace BridgeWerks
             // Start unplanked so the player can tune sag first, then lay planks/stone/grate by hand OR feed from either anchor!
             int stations = Math.Max(3, (int)Math.Ceiling(lay.Length / 0.95));
             var emptyPlanks = new bool[stations];
-            var sp = Atlas.AddSpan(spanSpec, lay.AL, lay.AR, lay.BL, lay.BR, lay.Length, emptyPlanks, towers);
+            var sp = isSuspension ? Atlas.AddSpan(spanSpec, lay.AL, lay.AR, lay.BL, lay.BR, lay.Length, emptyPlanks, lay.Tops) : Atlas.AddSpan(spanSpec, lay.AL, lay.AR, lay.BL, lay.BR, lay.Length, emptyPlanks);
             if (sp == null) return null;
             TakenFrom(sp);              // from the first moment on, or a cable that is coiled up at once would be paid for twice
 
@@ -1257,6 +1264,23 @@ namespace BridgeWerks
             // Coiled up and not cut: then the whole bridge comes down, and not only a quarter of a second later.
             if ((rightSide ? sp.RightRopeId : sp.LeftRopeId) == Guid.Empty) { sapi.Event.EnqueueMainThreadTask(() => { if (Atlas.GetSpan(sp.Id) is { } there) LookAfter(there); }, "bridgewerks-cable"); return; }
             Sound(sp.Spec.Cable?.Chain == true ? "effect/anvilhit1" : "effect/roperip", mid, 32);
+        }
+
+        readonly Dictionary<Guid, long> towerTold = new();
+
+        /// <summary>A tower has let go of its main cable. It is heard, and whoever is near reads which block did not hold. The blocks stay where they are.</summary>
+        void OnSpanTowerGaveWay(ISpan sp, int top, BlockPos weakest)
+        {
+            var at = sp.TowerTops.Count > top ? sp.TowerTops[top] : sp.LeftPoints[top < 2 ? 0 : sp.LeftPoints.Count - 1];
+            // Two cables on one tower come off together, and that is one message.
+            long now = sapi.World.ElapsedMilliseconds; if (towerTold.TryGetValue(sp.Id, out long last) && now - last < 1000) return;
+            if (towerTold.Count > 64) towerTold.Clear(); towerTold[sp.Id] = now;
+            Sound("effect/roperip", at, 48); Sound("block/woodcreak_1", at, 48, .6f);
+            var post = WorldOf(top switch { 0 => sp.ALeft, 1 => sp.ARight, 2 => sp.BLeft, _ => sp.BRight }); int high = weakest == null || post == null ? 0 : weakest.Y - (int)Math.Floor(post.Y);
+            string block = weakest == null ? null : sapi.World.BlockAccessor.GetBlock(weakest).GetPlacedBlockName(sapi.World, weakest);
+            foreach (var p in sapi.World.AllOnlinePlayers)
+                if (p is IServerPlayer near && near.Entity is { } e && Atlas.PosInWorld(e).XYZ.DistanceTo(at) < 64)
+                    if (block == null) Tell(near, "tower-gone"); else Tell(near, high > 0 ? "tower-gave-way" : "tower-gave-way-foot", block, high);
         }
 
         void OnSpanEndCameOff(ISpan sp, int corner)
