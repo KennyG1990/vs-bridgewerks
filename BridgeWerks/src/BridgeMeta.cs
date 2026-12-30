@@ -43,10 +43,12 @@ namespace BridgeWerks
         {
             if (planks == null || bay < 0 || bay >= planks.Length || !planks[bay]) return null;
             if (Lots is not { Count: > 0 } || string.IsNullOrEmpty(Bays)) return new DeckLot { Kind = DeckKind, Texture = DeckTexture, Item = DeckItemCode, Per = ItemsPerSlat };
-            // Somebody hauled in one of the cables, and the bays are not counted anew yet.
-            int k = Bays[Bays.Length == planks.Length ? bay : Math.Clamp(bay * Bays.Length / planks.Length, 0, Bays.Length - 1)] - 'a';
-            return Lots[k >= 0 && k < Lots.Count ? k : 0];
+            int k = bay < Bays.Length ? Bays[bay] - 'a' : -1;
+            return k >= 0 && k < Lots.Count ? Lots[k] : null;
         }
+
+        /// <summary>Which bays were laid by somebody.</summary>
+        public bool[] Laid() => Bays.Select(c => c != '-').ToArray();
 
         /// <summary>Writes down every bay of a bridge from before, which only knows one kind of deck. It weighs what the span says.</summary>
         public void Know(bool[] planks, double kgPerBlock)
@@ -77,6 +79,36 @@ namespace BridgeWerks
             double sum = 0; int n = 0;
             for (int i = 0; i < planks.Length; i++) if (LotAt(i, planks) is { } lot) { sum += lot.Kg; n++; }
             return n == 0 ? 0 : sum / n;
+        }
+
+        /// <summary>The kinds of lanterns that hang here, each as its code and its material, lining and glass, and for each of <see cref="Lanterns"/> which of them it is. Bridges from before have one kind.</summary>
+        public List<string> LampKinds { get; set; }
+        public List<int> LampKind { get; set; }
+
+        public void HangLamp(int bay, string code, string attrs)
+        {
+            Lanterns ??= new List<int>(); Lamps();
+            string kind = code + "\n" + attrs; int k = LampKinds.IndexOf(kind); if (k < 0) { k = LampKinds.Count; LampKinds.Add(kind); }
+            int at = Lanterns.FindIndex(b => b > bay); if (at < 0) at = Lanterns.Count;
+            Lanterns.Insert(at, bay); LampKind.Insert(at, k);
+            (LanternItemCode, LanternAttrs) = (code, attrs);
+        }
+
+        /// <summary>Takes the lantern of a bay down and says which it was. Nothing if none hangs there.</summary>
+        public (string Code, string Attrs)? TakeLamp(int bay)
+        {
+            int at = Lanterns?.IndexOf(bay) ?? -1; if (at < 0) return null;
+            Lamps(); var kind = LampKinds[LampKind[at]].Split('\n');
+            Lanterns.RemoveAt(at); LampKind.RemoveAt(at);
+            if (Lanterns.Count == 0) (Lanterns, LampKinds, LampKind) = (null, null, null);
+            return (kind[0], kind[1]);
+        }
+
+        void Lamps()
+        {
+            if (LampKinds != null && LampKind?.Count == Lanterns.Count) return;
+            LampKinds = new List<string>(); LampKind = Lanterns.Select(_ => 0).ToList();
+            if (Lanterns.Count > 0) LampKinds.Add(LanternItemCode + "\n" + LanternAttrs);
         }
 
         static readonly JsonSerializerOptions JsonOpts = new()
