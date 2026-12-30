@@ -1,0 +1,472 @@
+{
+  "code": "frame",
+  "classByType": {
+    "*-left-*": "BridgeWerks.Anchor",
+    "*-right-*": "BridgeWerks.Anchor",
+    "*": "BridgeWerks.PairPart"
+  },
+  "entityClassByType": {
+    "*-left-*": "BridgeWerks.Anchor",
+    "*-right-*": "BridgeWerks.Anchor"
+  },
+  "behaviors": [
+    {
+      "name": "BridgeWerks.PostPair"
+    }
+  ],
+  "variantgroups": [
+    {
+      "code": "part",
+      "states": [
+        "beam",
+        "left",
+        "right",
+        "legleft",
+        "legright",
+        "cornerleft",
+        "cornerright"
+      ]
+    },
+    {
+      "code": "way",
+      "states": [
+        "ns",
+        "we"
+      ]
+    }
+  ],
+  "attributesByType": {
+    "*-beam-ns": {},
+    "*": {
+      "handbook": {
+        "exclude": true
+      }
+    }
+  },
+  "creativeinventory": {
+    "general": [
+      "*-beam-ns"
+    ],
+    "construction": [
+      "*-beam-ns"
+    ],
+    "bridgewerks": [
+      "*-beam-ns"
+    ]
+  },
+  "shapeInventoryByType": {
+    "*-beam-*": {
+      "base": "bridgewerks:block/frame-inventory"
+    }
+  },
+  "shapeByType": {
+    "*-beam-ns": {
+      "base": "bridgewerks:block/frame-beam",
+      "rotateY": 0
+    },
+    "*-beam-we": {
+      "base": "bridgewerks:block/frame-beam",
+      "rotateY": 270
+    },
+    "*-left-ns": {
+      "base": "bridgewerks:block/frame-left",
+      "rotateY": 0
+    },
+    "*-left-we": {
+      "base": "bridgewerks:block/frame-left",
+      "rotateY": 270
+    },
+    "*-right-ns": {
+      "base": "bridgewerks:block/frame-right",
+      "rotateY": 0
+    },
+    "*-right-we": {
+      "base": "bridgewerks:block/frame-right",
+      "rotateY": 270
+    },
+    "*-legleft-ns": {
+      "base": "bridgewerks:block/frame-legleft",
+      "rotateY": 0
+    },
+    "*-legleft-we": {
+      "base": "bridgewerks:block/frame-legleft",
+      "rotateY": 270
+    },
+    "*-legright-ns": {
+      "base": "bridgewerks:block/frame-legright",
+      "rotateY": 0
+    },
+    "*-legright-we": {
+      "base": "bridgewerks:block/frame-legright",
+      "rotateY": 270
+    },
+    "*-cornerleft-ns": {
+      "base": "bridgewerks:block/frame-cornerleft",
+      "rotateY": 0
+    },
+    "*-cornerleft-we": {
+      "base": "bridgewerks:block/frame-cornerleft",
+      "rotateY": 270
+    },
+    "*-cornerright-ns": {
+      "base": "bridgewerks:block/frame-cornerright",
+      "rotateY": 0
+    },
+    "*-cornerright-we": {
+      "base": "bridgewerks:block/frame-cornerright",
+      "rotateY": 270
+    }
+  },
+  "blockmaterial": "Wood",
+  "drawtype": "json",
+  "lightAbsorption": 0,
+  "sidesolid": {
+    "all": false
+  },
+  "sideopaque": {
+    "all": false
+  },
+  "resistance": 3.5,
+  "sounds": {
+    "place": "game:block/planks",
+    "hit": "game:block/planks",
+    "break": "game:block/planks",
+    "walk": "game:walk/wood"
+  },
+  "collisionboxesByType": {
+    "*-beam-ns": [
+      {
+        "x1": 0,
+        "y1": 0.8,
+        "z1": 0.22,
+        "x2": 1,
+        "y2": 1,
+        "z2": 0.78
+      }
+    ],
+    "*-beam-we": [
+      {
+        "x1": 0.22,
+        "y1": 0.8,
+        "z1": 0,
+        "x2": 0.78,
+        "y2": 1,
+        "z2": 1
+      }
+    ],
+    "*-left-ns": [
+      {
+        "x1": 0.26,
+        "y1": 0,
+        "z1": 0.26,
+        "x2": 0.74,
+        "y2": 1,
+        "z2": 0.74
+      }
+    ],
+    "*-left-we": [
+      {
+        "x1": 0.26,
+        "y1": 0,
+        "z1": 0.26,
+        "x2": 0.74,
+        "y2": 1,
+        "z2": 0.74
+      }
+    ],
+    "*-right-ns": [
+      {
+        "x1": 0.26,
+        "y1": 0,
+        "z1": 0.26,
+        "x2": 0.74,
+        "y2": 1,
+        "z2": 0.74
+      }
+    ],
+    "*-right-we": [
+      {
+        "x1": 0.26,
+        "y1": 0,
+        "z1": 0.26,
+        "x2": 0.74,
+        "y2": 1,
+        "z2": 0.74
+      }
+    ],
+    "*-legleft-ns": [
+      {
+        "x1": 0.26,
+        "y1": 0,
+        "z1": 0.26,
+        "x2": 0.74,
+        "y2": 1,
+        "z2": 0.74
+      }
+    ],
+    "*-legleft-we": [
+      {
+        "x1": 0.26,
+        "y1": 0,
+        "z1": 0.26,
+        "x2": 0.74,
+        "y2": 1,
+        "z2": 0.74
+      }
+    ],
+    "*-legright-ns": [
+      {
+        "x1": 0.26,
+        "y1": 0,
+        "z1": 0.26,
+        "x2": 0.74,
+        "y2": 1,
+        "z2": 0.74
+      }
+    ],
+    "*-legright-we": [
+      {
+        "x1": 0.26,
+        "y1": 0,
+        "z1": 0.26,
+        "x2": 0.74,
+        "y2": 1,
+        "z2": 0.74
+      }
+    ],
+    "*-cornerleft-ns": [
+      {
+        "x1": 0.26,
+        "y1": 0,
+        "z1": 0.26,
+        "x2": 0.74,
+        "y2": 0.8,
+        "z2": 0.74
+      },
+      {
+        "x1": 0.06,
+        "y1": 0.8,
+        "z1": 0.22,
+        "x2": 1,
+        "y2": 1,
+        "z2": 0.78
+      }
+    ],
+    "*-cornerleft-we": [
+      {
+        "x1": 0.26,
+        "y1": 0,
+        "z1": 0.26,
+        "x2": 0.74,
+        "y2": 0.8,
+        "z2": 0.74
+      },
+      {
+        "x1": 0.22,
+        "y1": 0.8,
+        "z1": 0.06,
+        "x2": 0.78,
+        "y2": 1,
+        "z2": 1
+      }
+    ],
+    "*-cornerright-ns": [
+      {
+        "x1": 0.26,
+        "y1": 0,
+        "z1": 0.26,
+        "x2": 0.74,
+        "y2": 0.8,
+        "z2": 0.74
+      },
+      {
+        "x1": 0,
+        "y1": 0.8,
+        "z1": 0.22,
+        "x2": 0.94,
+        "y2": 1,
+        "z2": 0.78
+      }
+    ],
+    "*-cornerright-we": [
+      {
+        "x1": 0.26,
+        "y1": 0,
+        "z1": 0.26,
+        "x2": 0.74,
+        "y2": 0.8,
+        "z2": 0.74
+      },
+      {
+        "x1": 0.22,
+        "y1": 0.8,
+        "z1": 0,
+        "x2": 0.78,
+        "y2": 1,
+        "z2": 0.94
+      }
+    ]
+  },
+  "selectionboxesByType": {
+    "*-beam-ns": [
+      {
+        "x1": 0,
+        "y1": 0.75,
+        "z1": 0.2,
+        "x2": 1,
+        "y2": 1,
+        "z2": 0.8
+      }
+    ],
+    "*-beam-we": [
+      {
+        "x1": 0.2,
+        "y1": 0.75,
+        "z1": 0,
+        "x2": 0.8,
+        "y2": 1,
+        "z2": 1
+      }
+    ],
+    "*-left-ns": [
+      {
+        "x1": 0.2,
+        "y1": 0,
+        "z1": 0.2,
+        "x2": 0.8,
+        "y2": 1,
+        "z2": 0.8
+      }
+    ],
+    "*-left-we": [
+      {
+        "x1": 0.2,
+        "y1": 0,
+        "z1": 0.2,
+        "x2": 0.8,
+        "y2": 1,
+        "z2": 0.8
+      }
+    ],
+    "*-right-ns": [
+      {
+        "x1": 0.2,
+        "y1": 0,
+        "z1": 0.2,
+        "x2": 0.8,
+        "y2": 1,
+        "z2": 0.8
+      }
+    ],
+    "*-right-we": [
+      {
+        "x1": 0.2,
+        "y1": 0,
+        "z1": 0.2,
+        "x2": 0.8,
+        "y2": 1,
+        "z2": 0.8
+      }
+    ],
+    "*-legleft-ns": [
+      {
+        "x1": 0.2,
+        "y1": 0,
+        "z1": 0.2,
+        "x2": 0.8,
+        "y2": 1,
+        "z2": 0.8
+      }
+    ],
+    "*-legleft-we": [
+      {
+        "x1": 0.2,
+        "y1": 0,
+        "z1": 0.2,
+        "x2": 0.8,
+        "y2": 1,
+        "z2": 0.8
+      }
+    ],
+    "*-legright-ns": [
+      {
+        "x1": 0.2,
+        "y1": 0,
+        "z1": 0.2,
+        "x2": 0.8,
+        "y2": 1,
+        "z2": 0.8
+      }
+    ],
+    "*-legright-we": [
+      {
+        "x1": 0.2,
+        "y1": 0,
+        "z1": 0.2,
+        "x2": 0.8,
+        "y2": 1,
+        "z2": 0.8
+      }
+    ],
+    "*-cornerleft-ns": [
+      {
+        "x1": 0.06,
+        "y1": 0,
+        "z1": 0.2,
+        "x2": 1,
+        "y2": 1,
+        "z2": 0.8
+      }
+    ],
+    "*-cornerleft-we": [
+      {
+        "x1": 0.2,
+        "y1": 0,
+        "z1": 0.06,
+        "x2": 0.8,
+        "y2": 1,
+        "z2": 1
+      }
+    ],
+    "*-cornerright-ns": [
+      {
+        "x1": 0,
+        "y1": 0,
+        "z1": 0.2,
+        "x2": 0.94,
+        "y2": 1,
+        "z2": 0.8
+      }
+    ],
+    "*-cornerright-we": [
+      {
+        "x1": 0.2,
+        "y1": 0,
+        "z1": 0,
+        "x2": 0.8,
+        "y2": 1,
+        "z2": 0.94
+      }
+    ]
+  },
+  "guiTransformByType": {
+    "*-beam-*": {
+      "translation": {
+        "x": 0,
+        "y": -1,
+        "z": 0
+      },
+      "rotation": {
+        "x": -22.6,
+        "y": -45.8,
+        "z": 0
+      },
+      "origin": {
+        "x": 0.5,
+        "y": 0.5,
+        "z": 0.5
+      },
+      "scale": 0.62
+    }
+  }
+}

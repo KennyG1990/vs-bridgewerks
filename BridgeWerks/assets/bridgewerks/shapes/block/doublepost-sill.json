@@ -1,0 +1,81 @@
+{
+  "textureWidth": 16,
+  "textureHeight": 16,
+  "textures": {
+    "wood": "game:block/wood/debarked/oak",
+    "plank": "game:block/wood/planks/oak1",
+    "iron": "game:block/metal/sheet/iron1",
+    "rope": "game:block/cloth/reedrope"
+  },
+  "elements": [
+    {
+      "name": "sill",
+      "from": [
+        0,
+        0,
+        5.2
+      ],
+      "to": [
+        16,
+        2,
+        10.8
+      ],
+      "faces": {
+        "north": {
+          "texture": "#plank",
+          "uv": [
+            0,
+            0,
+            16,
+            2
+          ]
+        },
+        "south": {
+          "texture": "#plank",
+          "uv": [
+            0,
+            0,
+            16,
+            2
+          ]
+        },
+        "east": {
+          "texture": "#plank",
+          "uv": [
+            0,
+            0,
+            5.6,
+            2
+          ]
+        },
+        "west": {
+          "texture": "#plank",
+          "uv": [
+            0,
+            0,
+            5.6,
+            2
+          ]
+        },
+        "up": {
+          "texture": "#plank",
+          "uv": [
+            0,
+            0,
+            16,
+            5.6
+          ]
+        },
+        "down": {
+          "texture": "#plank",
+          "uv": [
+            0,
+            0,
+            16,
+            5.6
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,244 @@
+{
+  "code": "doublepost",
+  "classByType": {
+    "*-left-*": "BridgeWerks.Anchor",
+    "*-right-*": "BridgeWerks.Anchor",
+    "*": "BridgeWerks.PairPart"
+  },
+  "entityClassByType": {
+    "*-left-*": "BridgeWerks.Anchor",
+    "*-right-*": "BridgeWerks.Anchor"
+  },
+  "behaviors": [
+    {
+      "name": "BridgeWerks.PostPair"
+    }
+  ],
+  "variantgroups": [
+    {
+      "code": "part",
+      "states": [
+        "sill",
+        "left",
+        "right"
+      ]
+    },
+    {
+      "code": "way",
+      "states": [
+        "ns",
+        "we"
+      ]
+    }
+  ],
+  "attributesByType": {
+    "*-sill-ns": {},
+    "*": {
+      "handbook": {
+        "exclude": true
+      }
+    }
+  },
+  "creativeinventory": {
+    "general": [
+      "*-sill-ns"
+    ],
+    "construction": [
+      "*-sill-ns"
+    ],
+    "bridgewerks": [
+      "*-sill-ns"
+    ]
+  },
+  "shapeInventoryByType": {
+    "*-sill-*": {
+      "base": "bridgewerks:block/doublepost-inventory"
+    }
+  },
+  "shapeByType": {
+    "*-sill-ns": {
+      "base": "bridgewerks:block/doublepost-sill",
+      "rotateY": 0
+    },
+    "*-sill-we": {
+      "base": "bridgewerks:block/doublepost-sill",
+      "rotateY": 270
+    },
+    "*-left-ns": {
+      "base": "bridgewerks:block/doublepost-left",
+      "rotateY": 0
+    },
+    "*-left-we": {
+      "base": "bridgewerks:block/doublepost-left",
+      "rotateY": 270
+    },
+    "*-right-ns": {
+      "base": "bridgewerks:block/doublepost-right",
+      "rotateY": 0
+    },
+    "*-right-we": {
+      "base": "bridgewerks:block/doublepost-right",
+      "rotateY": 270
+    }
+  },
+  "blockmaterial": "Wood",
+  "drawtype": "json",
+  "lightAbsorption": 0,
+  "sidesolid": {
+    "all": false
+  },
+  "sideopaque": {
+    "all": false
+  },
+  "resistance": 3.5,
+  "sounds": {
+    "place": "game:block/planks",
+    "hit": "game:block/planks",
+    "break": "game:block/planks",
+    "walk": "game:walk/wood"
+  },
+  "collisionboxesByType": {
+    "*-sill-ns": [
+      {
+        "x1": 0,
+        "y1": 0,
+        "z1": 0.32,
+        "x2": 1,
+        "y2": 0.125,
+        "z2": 0.68
+      }
+    ],
+    "*-sill-we": [
+      {
+        "x1": 0.32,
+        "y1": 0,
+        "z1": 0,
+        "x2": 0.68,
+        "y2": 0.125,
+        "z2": 1
+      }
+    ],
+    "*-left-ns": [
+      {
+        "x1": 0.26,
+        "y1": 0,
+        "z1": 0.26,
+        "x2": 0.74,
+        "y2": 0.8,
+        "z2": 0.74
+      }
+    ],
+    "*-left-we": [
+      {
+        "x1": 0.26,
+        "y1": 0,
+        "z1": 0.26,
+        "x2": 0.74,
+        "y2": 0.8,
+        "z2": 0.74
+      }
+    ],
+    "*-right-ns": [
+      {
+        "x1": 0.26,
+        "y1": 0,
+        "z1": 0.26,
+        "x2": 0.74,
+        "y2": 0.8,
+        "z2": 0.74
+      }
+    ],
+    "*-right-we": [
+      {
+        "x1": 0.26,
+        "y1": 0,
+        "z1": 0.26,
+        "x2": 0.74,
+        "y2": 0.8,
+        "z2": 0.74
+      }
+    ]
+  },
+  "selectionboxesByType": {
+    "*-sill-ns": [
+      {
+        "x1": 0,
+        "y1": 0,
+        "z1": 0.3,
+        "x2": 1,
+        "y2": 0.2,
+        "z2": 0.7
+      }
+    ],
+    "*-sill-we": [
+      {
+        "x1": 0.3,
+        "y1": 0,
+        "z1": 0,
+        "x2": 0.7,
+        "y2": 0.2,
+        "z2": 1
+      }
+    ],
+    "*-left-ns": [
+      {
+        "x1": 0.14,
+        "y1": 0,
+        "z1": 0.14,
+        "x2": 0.86,
+        "y2": 1.04,
+        "z2": 0.86
+      }
+    ],
+    "*-left-we": [
+      {
+        "x1": 0.14,
+        "y1": 0,
+        "z1": 0.14,
+        "x2": 0.86,
+        "y2": 1.04,
+        "z2": 0.86
+      }
+    ],
+    "*-right-ns": [
+      {
+        "x1": 0.14,
+        "y1": 0,
+        "z1": 0.14,
+        "x2": 0.86,
+        "y2": 1.04,
+        "z2": 0.86
+      }
+    ],
+    "*-right-we": [
+      {
+        "x1": 0.14,
+        "y1": 0,
+        "z1": 0.14,
+        "x2": 0.86,
+        "y2": 1.04,
+        "z2": 0.86
+      }
+    ]
+  },
+  "guiTransformByType": {
+    "*-sill-*": {
+      "translation": {
+        "x": 0,
+        "y": 2,
+        "z": 0
+      },
+      "rotation": {
+        "x": -22.6,
+        "y": -45.8,
+        "z": 0
+      },
+      "origin": {
+        "x": 0.5,
+        "y": 0.3,
+        "z": 0.5
+      },
+      "scale": 0.85
+    }
+  }
+}

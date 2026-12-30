@@ -1,6 +1,6 @@
 """Compile Atlas Core, RopeWerks, and BridgeWerks from main, and package clean standalone ZIPs into run/dist.
 Zero .cs source files and zero vs-live references enter the release archives."""
-import hashlib, json, os, shutil, subprocess, sys, time, zipfile
+import atexit, hashlib, json, msvcrt, os, shutil, subprocess, sys, tempfile, time, zipfile, _winapi
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -24,6 +24,74 @@ GAME = [
 ]
 HARMONY = G / "Lib/0Harmony.dll"
 
+class Scratch:
+    """One folder for everything that a run needs only while it lasts, TEMP included. It goes when the program ends, also after a failure. A run that was killed leaves its folder, and a later one clears it away after a day.
+    It lies in BRIDGEWERKS_TMP, or in a folder for this mod below the .tmp that the repository lies in, or in run/tmp."""
+    def __init__(self):
+        near = next((p for p in REPO.parents if p.name == ".tmp"), None)
+        self.root = Path(os.environ.get("BRIDGEWERKS_TMP") or (near / "bridgewerks" if near else REPO / "run/tmp"))
+        self.root.mkdir(parents=True, exist_ok=True)
+        for old in self.root.glob("run-*"):
+            if time.time() - old.stat().st_mtime > 86400: self.clear(old)
+        self.dir = Path(tempfile.mkdtemp(prefix="run-", dir=self.root))
+        (self.dir / "temp").mkdir()
+        os.environ["TEMP"] = os.environ["TMP"] = tempfile.tempdir = str(self.dir / "temp")
+        self.lock = None
+        atexit.register(self.drop)
+
+    @staticmethod
+    def clear(folder):
+        for link in (folder / "Cache/unpack", *folder.glob("*/Cache/unpack")):
+            if link.is_junction(): os.rmdir(link)       # only the way there, never what lies behind it
+        for _ in range(10):
+            shutil.rmtree(folder, ignore_errors=True)
+            if not folder.exists(): return
+            time.sleep(.5)
+        print("could not be deleted:", folder.name, flush=True)
+
+    def drop(self):
+        self.clear(self.dir)
+        if self.lock: self.lock.close()
+
+    def share_unpacked(self, data, zips):
+        """The game unpacks every mod anew into each data folder, 640 files a time, but takes what is there already. So all runs share one place for that, one at a time. A second run beside it unpacks for itself.
+        The game does not look whether something is missing in there. That is done here."""
+        there = self.root / "unpack"
+        there.mkdir(exist_ok=True)
+        if not self.lock:
+            f = open(self.root / "unpack.busy", "a+"); f.seek(0)
+            try: msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError: f.close(); return False
+            self.lock = f
+        for z in zips:
+            to = there / f"{z.name}_{hashlib.sha1(z.read_bytes()).hexdigest()[:12]}"
+            if not to.exists(): continue
+            with zipfile.ZipFile(z) as f:
+                whole = all((to / i.filename).is_file() and (to / i.filename).stat().st_size == i.file_size for i in f.infolist() if not i.is_dir())
+            if not whole: shutil.rmtree(to)
+        (data / "Cache").mkdir(parents=True, exist_ok=True)
+        if not (data / "Cache/unpack").exists(): _winapi.CreateJunction(str(there), str(data / "Cache/unpack"))
+        return True
+
+
+_scratch = None
+def scratch():
+    global _scratch
+    _scratch = _scratch or Scratch()
+    return _scratch
+
+
+class Log:
+    """The text of a log that somebody else writes. It is opened only when it has grown, and every few seconds in case Windows tells its size late."""
+    def __init__(self, path): self.path, self.size, self.at, self.text = path, -1, 0, ""
+    def read(self):
+        try: size = self.path.stat().st_size
+        except OSError: self.size, self.text = -1, ""; return ""
+        if size != self.size or time.monotonic() - self.at > 3:
+            self.text, self.size, self.at = self.path.read_text("utf-8-sig", "replace"), size, time.monotonic()
+        return self.text
+
+
 def ensure_icon():
     icon = MOD / "modicon.png"
     if not icon.exists():
@@ -39,6 +107,8 @@ def compile_mod(name, src, refs, root, warn_as_error=False):
     d = OBJ / name
     d.mkdir(parents=True, exist_ok=True)
     asm_v, info_v = ver(root)
+    if name == "AtlasCore":
+        asm_v = "1.0.0.0"          # as its package says since 0.3.0-rc.11. Another mod that was built against the package does not load beside a lower one
     project = f"""<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -94,9 +164,8 @@ def pack(dest_zip, root, dll, license_path):
 
 def main():
     """Builds and packs. Two runs at once wait for each other, or one would read a ZIP that the other is just writing."""
-    WORK.mkdir(parents=True, exist_ok=True)
+    scratch(); WORK.mkdir(parents=True, exist_ok=True)
     with open(WORK / "busy", "a+") as f:
-        import msvcrt
         while True:
             try: f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1); break
             except OSError: time.sleep(.5)
@@ -116,7 +185,7 @@ def build_all():
     )
 
     rw_src_root = ROPEWERKS
-    ropes_dll = compile_mod("RopeWerks", rw_src_root / "src", GAME + [atlas_dll], rw_src_root)
+    ropes_dll = compile_mod("RopeWerks", rw_src_root / "src", GAME + [G / "Mods/VSEssentials.dll", atlas_dll], rw_src_root)
     bridge_dll = compile_mod("BridgeWerks", MOD / "src", GAME + [atlas_dll, ropes_dll], MOD)
 
     ver_str = json.loads((MOD / "modinfo.json").read_text("utf-8"))["version"]
