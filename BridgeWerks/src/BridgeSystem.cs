@@ -144,8 +144,8 @@ namespace BridgeWerks
             _ => null
         };
 
-        /// <summary>How high above its foot a post holds a rope: at its top, and at its cleats. A deck between towers is nearly level. From the cleats it begins lower than a step, so one walks onto it. From the top it would be too high, and whoever went on would fall under it.</summary>
-        internal const double KnotY = 0.78, CleatY = 0.6;
+        /// <summary>How high above its foot a post holds a rope: at its top, and just under its cleats. A deck between towers is nearly level. From down there it begins no higher than a step, so one walks onto it. From the top it would be too high, and whoever went on would fall under it.</summary>
+        internal const double KnotY = 0.78, CleatY = 0.54;
 
         RopeEnd AnchorEnd(BlockPos pos, Vec3d offsetLocal = null)
         {
