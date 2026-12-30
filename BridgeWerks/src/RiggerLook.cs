@@ -27,17 +27,35 @@ namespace BridgeWerks
 
         static Vec3d Middle(ISpan s, int i) => s.Spec.Style == SpanStyle.VBridge || s.RightPoints.Count != s.LeftPoints.Count ? s.LeftPoints[i] : (s.LeftPoints[i] + s.RightPoints[i]) * .5;
 
-        /// <summary>Whether a bridge with these four ends is no rectangle, seen from above: one bank a little aside, or one post further back. Then the braces of its deck pull at the ropes.</summary>
+        /// <summary>Whether a bridge with these four ends is no rectangle, seen from above: one bank a little aside, one post further back, or the posts closer together on one bank. Then the braces of its deck pull at the ropes.</summary>
         public static bool Askew(Vec3d aL, Vec3d aR, Vec3d bL, Vec3d bR)
         {
-            return Math.Abs(Far(aL, bR) - Far(aR, bL)) > .1 || Math.Abs(Far(aL, bL) - Far(aR, bR)) > .1;
+            return Math.Abs(Far(aL, bR) - Far(aR, bL)) > .1 || Math.Abs(Far(aL, bL) - Far(aR, bR)) > .1 || Math.Abs(Far(aL, aR) - Far(bL, bR)) > .1;
         }
         static double Far(Vec3d p, Vec3d q) => Math.Sqrt((p.X - q.X) * (p.X - q.X) + (p.Z - q.Z) * (p.Z - q.Z));
+        /// <summary>How much longer a bridge is than the straight way between its banks, because they do not face each other.</summary>
+        public static double Slant(Vec3d aL, Vec3d aR, Vec3d bL, Vec3d bR)
+        {
+            double ax = aR.X - aL.X + bR.X - bL.X, az = aR.Z - aL.Z + bR.Z - bL.Z, x = bL.X - aL.X + bR.X - aR.X, z = bL.Z - aL.Z + bR.Z - aR.Z;
+            return Math.Sqrt((ax * ax + az * az) * (x * x + z * z)) / Math.Max(1e-6, Math.Abs(ax * z - az * x));
+        }
         static bool Askew(ISpan s) => s.Spec.Style != SpanStyle.VBridge && s.RightPoints.Count == s.LeftPoints.Count && Askew(s.LeftPoints[0], s.RightPoints[0], s.LeftPoints[^1], s.RightPoints[^1]);
 
         static readonly Dictionary<Guid, (Hung Of, double MainSag, double Rise, double Harder, double Besides, double Twist, double Kg)> known = new();
+        static readonly Dictionary<Guid, (double Kg, long At)> adrift = new();
         /// <summary>What it bears in the middle, on top of itself and of what pulls at it right now. Worked out again only when something has changed.</summary>
-        public static double Limit(ISpan s, SpanMeta meta)
+        /// <param name="wind">How hard it blows there, in metres a second.</param>
+        public static double Limit(ISpan s, SpanMeta meta, double wind = 0)
+        {
+            double now = Now(s, meta, wind); bool ship = new[] { s.ALeft, s.ARight, s.BLeft, s.BRight }.Any(e => e.Tie != RopeTie.World); if (!ship) return now;
+            // A ship rocks, and with it what the bridge bears. What counts is the worst of the last ten seconds.
+            lock (known)
+            {
+                long at = Environment.TickCount64; if (adrift.TryGetValue(s.Id, out var low) && low.Kg <= now && at - low.At < 10000) return low.Kg;
+                if (adrift.Count > 64) adrift.Clear(); adrift[s.Id] = (now, at); return now;
+            }
+        }
+        static double Now(ISpan s, SpanMeta meta, double wind)
         {
             var h = Look(s); h = h with { Span = Math.Round(h.Span, 2), Rise = Math.Round(h.Rise, 2) }; double main = s.MainSag, rise = 0, harder = 1, besides = 0, twist = 1;
             if (main > 0 && meta.Towers is { Length: >= 12 } t)
@@ -49,16 +67,17 @@ namespace BridgeWerks
             }
             // What the ropes really pull tells what else is at work. The braces of a crooked deck, or a ship that has drifted off with one end, multiply every load. Wind and people only add to it.
             double calm = main > 0 ? Slung(h, main, 0, .5, rise) : With(h, 0).Pull;
-            bool askew = Askew(s); if (askew && main <= 0) twist = Math.Round(Twist(Far(s.LeftPoints[0], s.LeftPoints[^1]), Far(s.RightPoints[0], s.RightPoints[^1]), s.Spec.Width), 2);
+            bool askew = Askew(s); if (askew && main <= 0) twist = Math.Round(Twist(Far(s.LeftPoints[0], s.LeftPoints[^1]), Far(s.RightPoints[0], s.RightPoints[^1]), s.Spec.Width, Slant(s.LeftPoints[0], s.RightPoints[0], s.LeftPoints[^1], s.RightPoints[^1])), 2);
             if (askew || main > 0 && new[] { s.ALeft, s.ARight, s.BLeft, s.BRight }.Any(e => e.Tie != RopeTie.World))
-                harder = Math.Clamp(Math.Round(s.Tension / Math.Max(1, calm) * 10) / 10, 1, 100);
-            else if (s.Tension - calm > h.Breaks * .03) besides = Math.Round((s.Tension - calm) / h.Breaks * 50) / 50 * h.Breaks;
+                harder = Math.Clamp(Math.Ceiling(s.Tension / Math.Max(1, calm) * 10) / 10, 1, 100);
+            else if (s.Tension - calm > h.Breaks * .03) besides = Math.Ceiling((s.Tension - calm) / h.Breaks * 50) / 50 * h.Breaks;
+            double left = Math.Round(Blown(besides / h.Breaks, wind), 2);
             lock (known)
             {
-                if (known.TryGetValue(s.Id, out var k) && (k.Of, k.MainSag, k.Rise, k.Harder, k.Besides, k.Twist) == (h, main, rise, harder, besides, twist)) return k.Kg;
+                if (known.TryGetValue(s.Id, out var k) && (k.Of, k.MainSag, k.Rise, k.Harder, k.Besides, k.Twist) == (h, main, rise, harder, besides, twist)) return k.Kg * left;
                 if (known.Count > 64) known.Clear();
                 double kg = Bears(h, main, rise, harder, besides); if (twist > 1) kg = Math.Min(kg, Bears(h) / twist);
-                known[s.Id] = (h, main, rise, harder, besides, twist, kg); return kg;
+                known[s.Id] = (h, main, rise, harder, besides, twist, kg); return kg * left;
             }
         }
     }
