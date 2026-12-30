@@ -89,16 +89,19 @@ namespace BridgeWerks
             var meta = SpanMeta.Unpack(sp.Note);
             string style = sp.Spec.Style switch { SpanStyle.VBridge => "vbridge", SpanStyle.Suspension => meta.Truss ? "grand" : "suspension", _ => "deck" };
             var hung = Rigger.Look(sp);
-            dsc.AppendLine(Lang.Get("bridgewerks:info-span", Lang.Get("bridgewerks:style-" + style), hung.Span.ToString("0.#"), Rigger.Sag(sp).ToString("0.0")));
+            // Down at one bank it spans nothing, and what is left of its towers bears nothing of it.
+            bool down = sp.State is SpanState.HangingFromA or SpanState.HangingFromB or SpanState.Collapsed;
+            dsc.AppendLine(down ? Lang.Get("bridgewerks:info-down", Lang.Get("bridgewerks:style-" + style)) : Lang.Get("bridgewerks:info-span", Lang.Get("bridgewerks:style-" + style), hung.Span.ToString("0.#"), Rigger.Sag(sp).ToString("0.0")));
             if (sp.Spec.Style != SpanStyle.VBridge) dsc.AppendLine(Lang.Get("bridgewerks:info-deck", sp.Planks.Count(p => p), sp.Stations, Kilos(hung.DeadKg)));
-            if (sp.MainSag > 0) dsc.AppendLine(Lang.Get("bridgewerks:info-main", sp.MainSag.ToString("0.0")));
-            if (sp.TowerUse.Count == 4)
+            if (sp.MainSag > 0 && !down) dsc.AppendLine(Lang.Get("bridgewerks:info-main", sp.MainSag.ToString("0.0")));
+            if (sp.TowerUse.Count == 4 && !down)
             {
                 if (Rigger.Slung(sp) != (true, true)) dsc.AppendLine(Lang.Get("bridgewerks:info-tower-gone"));
                 double used = Enumerable.Range(0, 4).Where(sp.TowerHolds).Select(k => sp.TowerUse[k]).DefaultIfEmpty(0).Max(); if (used > .005) dsc.AppendLine(Lang.Get("bridgewerks:info-towers", Math.Ceiling(Math.Min(used, 1) * 100).ToString("0")));
             }
             string rope = sp.Spec.Cable?.Chain == true ? "chain" : meta.Spliced ? "spliced" : "knotted";
             dsc.AppendLine(Lang.Get("bridgewerks:info-pull-" + rope, Kilos(sp.Tension / Rigger.Gravity), Kilos(hung.Breaks / Rigger.Gravity), Math.Round(sp.Strain * 100).ToString("0")));
+            if (down) return;
             if (sp.State != SpanState.Intact) { dsc.AppendLine(Lang.Get("bridgewerks:info-torn")); return; }
             double bears = Math.Floor(Rigger.Limit(sp, meta, Api.World.BlockAccessor.GetWindSpeedAt(sp.LeftPoints[sp.LeftPoints.Count / 2]).Length() * 15) / 10) * 10;
             dsc.AppendLine(bears < 10 ? Lang.Get("bridgewerks:info-bears-nothing") : Lang.Get("bridgewerks:info-bears" + (Rigger.Slung(sp) == (true, true) ? "-towers" : ""), Kilos(bears), Kilos(Math.Floor(Rigger.Moving(bears, Rigger.Slung(sp) == (true, true)) / 10) * 10)));
