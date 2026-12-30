@@ -545,7 +545,8 @@ namespace BridgeWerks
             // What was seen at the start still counts when that bank is out of sight.
             bool Fits(BlockPos p, bool seen) => p != null && !TiedTo(kept, p, Atlas) && (Loaded(p) ? sapi.World.BlockAccessor.GetBlock(p) is BlockAnchor && MayStand(by, p) : seen)
                 && WorldOf(AnchorEnd(p)) is { } q && q.SquareDistanceTo(at) < q.SquareDistanceTo(there) && (side == null || (q - at).Dot(side) > .1);
-            return (known.FirstOrDefault(p => Fits(p, true)) ?? Beside.Select(s => post.AddCopy(s.X, 0, s.Z)).FirstOrDefault(p => Fits(p, false))) is { } found ? AnchorEnd(found) : null;
+            // As high up the post as the knot of the other rope: below a main cable the deck begins lower than without one.
+            return (known.FirstOrDefault(p => Fits(p, true)) ?? Beside.Select(s => post.AddCopy(s.X, 0, s.Z)).FirstOrDefault(p => Fits(p, false))) is { } found ? AnchorEnd(found, new Vec3d(.5, kept.At.Y - cell.Y, .5)) : null;
         }
 
         /// <summary>Two ropes carry one bridge when they are of the same kind, equally thick and made fast in the same way.</summary>
