@@ -183,6 +183,12 @@ namespace BridgeRobot
             s.SampleSurface((bay + .5) / s.Stations, 0, out var at, out _, out _); p.Body.Pos.SetPos(at.X, at.Y, at.Z);
             typeof(BridgeSystem).GetMethod("OnClientAct", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(bridges, new object[] { p.Player, new BridgeActPacket { SpanId = s.Id.ToString("N"), What = what, SlatIndex = bay } });
         }
+        /// <summary>The hand of the client: a click on a post. The place is told as the client tells it, with the dimension counted into the height, and the feet are where they are in the world.</summary>
+        void Click(Somebody p, BlockPos post, Vec3d feet, BridgeAct what, bool flag = false)
+        {
+            p.Body.Pos.SetPos(feet.X, feet.Y, feet.Z);
+            typeof(BridgeSystem).GetMethod("OnClientAct", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(bridges, new object[] { p.Player, new BridgeActPacket { What = what, Bx = post.X, By = post.InternalY, Bz = post.Z, Flag = flag } });
+        }
         int Feed(Somebody p, BlockPos post, ISpan s, string with, int most = 999) { int n = 0; for (; n < most && s.Planks.Contains(false); n++) { Hold(p, with); int had = s.Planks.Count(x => x); bridges.OnAnchorFeedDeck(p.Player, p.Hand, At(post)); if (s.Planks.Count(x => x) == had) break; } return n; }
 
         EntityAgent Creature(string code, Vec3d at, double kg = 0)
@@ -213,7 +219,7 @@ namespace BridgeRobot
 
         IEnumerable<double> All()
         {
-            foreach (var w in Ground(40)) yield return w; Blow("still"); yield return 1;
+            foreach (var w in Ground(50)) yield return w; Blow("still"); yield return 1;
             Recipes();
             int id = 900001; Somebody New(params ItemStack[] what) { var p = Person("robot" + id, id++); Fill(p, what); return p; }
 
@@ -296,6 +302,23 @@ namespace BridgeRobot
             { Posts(37, 10); var p = New(Coil("flax", 40), Stack("game:plank-oak", 40), Lamp("copper", "plain")); var s = String(p, 37, 10); Feed(p, A(37), s, "game:plank", 2); int laid = s.Planks.Count(x => x); var had = Has(p); double was = s.Length; Claim("neighbour", B(37, 10).AddCopy(-2, -4, -2), B(37, 10).AddCopy(2, 6, 2));
               bridges.OnAnchorTune(p.Player, At(A(37)), true); Hold(p, "game:plank"); Bay(p, s, 5, BridgeAct.PlaceSlat); Bay(p, s, 0, BridgeAct.PrySlat); Hold(p, "game:lantern"); Bay(p, s, 0, BridgeAct.ToggleLantern); Hold(p, "nothing"); bridges.OnAnchorDismantle(p.Player, At(A(37))); bool same = atlas.GetSpan(s.Id) != null && s.Length == was && s.Planks.Count(x => x) == laid && Same(had, Has(p));
               var n = New(Stack("game:plank-oak", 4)); n.Name = "neighbour"; Hold(n, "nothing"); bridges.OnAnchorDismantle(n.Player, At(B(37, 10))); Check("with one bank on somebody's land only they can change the bridge", same && atlas.GetSpan(s.Id) == null, $"{(same ? "nothing changed" : $"{laid} bays and {was:0.0} blocks before, {s.Planks.Count(x => x)} and {s.Length:0.0} after, {Line(Has(p))}")}; for the owner of the land it {(atlas.GetSpan(s.Id) == null ? "comes down" : "stays")}"); }
+
+            // --- lanes 46 to 49: a rope in tow, and what happens to the posts meanwhile. Each of them within one tick, because nobody here is online
+            { Posts(46, 10); var p = New(Coil("flax", 40)); Coils(p, A(46)); foreach (var q in new[] { A(46), B(46, 10) }) { for (int i = 1; i < 4; i++) Set("game:rock-granite", q.AddCopy(0, -i, 2)); Set("bridgewerks:anchor-east", q.AddCopy(0, 0, 2)); } Coils(p, B(46, 10)); var s = SpanAt(A(46));
+              bool both = s != null && new[] { s.ALeft, s.ARight, s.BLeft, s.BRight }.Select(e => e.Cell).Distinct().Count() == 4; Check("a second post that is set while the rope is in tow counts", both && Math.Abs(s.Spec.Width - 2) < .01, $"{(s == null ? "no bridge, told: " + p.Last : $"{s.Spec.Width:0.0} wide, on {(both ? "four posts" : "fewer than four posts")}")}"); }
+            { Posts(47, 10); var p = New(Coil("flax", 40)); var had = Has(p); Coils(p, A(47)); sapi.World.BlockAccessor.SetBlock(0, A(47)); int told = p.Told.Count; Coils(p, B(47, 10)); bool none = SpanAt(B(47, 10)) == null && !atlas.Ropes.Any(r => r.A.Cell?.Equals(B(47, 10)) == true || r.B.Cell?.Equals(B(47, 10)) == true);
+              Set("bridgewerks:anchor-east", A(47)); Coils(p, A(47)); var s = SpanAt(A(47)); Check("a rope that was begun at a post that is gone hangs on nothing, and the next post is the first", none && s is { State: SpanState.Intact } && Math.Abs(had.Values.Sum() - Has(p).Values.Sum() - 2 * s.Length) < .5, $"{(none ? "nothing" : "a rope")} hung from the empty place, told {p.Told.Count - told} times, then {(s == null ? "no bridge: " + p.Last : "a bridge")}"); }
+            { Posts(48, 10); var p = New(Coil("flax", 8)); Coils(p, A(48)); Coils(p, B(48, 10)); string told = p.Last; p.Bar.First(x => x.Empty).Itemstack = Coil("flax", 20); Coils(p, B(48, 10)); var s = SpanAt(A(48));
+              Check("whoever comes with too little rope has not begun for nothing", told == "bridgewerks-too-short" && s is { State: SpanState.Intact }, $"told: {told}, and with another coil {(s == null ? "no bridge: " + p.Last : "a bridge")}");
+              var near = A(48).AddCopy(0, 0, 4); var over = near.AddCopy(3, 0, 0); foreach (var q in new[] { near, over }) { Set("game:rock-granite", q.AddCopy(0, -1, 0)); Set("bridgewerks:anchor-east", q); } p = New(Coil("flax", 40)); var had = Has(p); Coils(p, near); Coils(p, over); string why = p.Last; bool none = SpanAt(near) == null && Same(had, Has(p)); int before = p.Told.Count; Coils(p, near);
+              Check("two posts that count as one bank say so", why == "bridgewerks-same-bank" && none && p.Told.Count == before + 1 && SpanAt(near) == null && Same(had, Has(p)), $"told: {why}, {(none ? "nothing" : "something")} strung; back at the first post told: {p.Last}"); }
+            { for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) for (int i = 2; i < 5; i++) Set("game:rock-granite", A(49).AddCopy(x, -i, z)); for (int i = 1; i < 4; i++) Set("game:rock-granite", B(49, 10).AddCopy(0, -i, 0)); Set("bridgewerks:anchor-east", B(49, 10)); Set("game:planks-oak-ud", A(49).AddCopy(0, -1, 0)); Set("bridgewerks:anchor-east", A(49));
+              var raft = atlas.Assemble("bridgerobot-raft", new[] { A(49), A(49).AddCopy(0, -1, 0) }); for (int i = 0; i < 40 && (atlas.LivePos(raft.Id, 0, 0, 0) is not { } q || sapi.World.BlockAccessor.GetBlock(q) is not BridgeWerks.BlockAnchor); i++) yield return .1;
+              var aboard = atlas.LivePos(raft.Id, 0, 0, 0); var p = New(Coil("flax", 40), Stack("game:plank-oak", 20)); var had = Has(p); Vec3d Beside() => raft.LocalToWorld(new Vec3d(.5, 0, 1.5)); var shore = new Vec3d(B(49, 10).X + .5, oy, B(49, 10).Z + 1.5);
+              Hold(p, "ropewerks:coil"); Click(p, aboard, Beside(), BridgeAct.AnchorCoil); Click(p, B(49, 10), shore, BridgeAct.AnchorCoil); var s = SpanAt(B(49, 10)); bool tied = s != null && s.ALeft.Tie == RopeTie.Body && s.ALeft.BodyId == raft.Id;
+              Hold(p, "game:plank"); Click(p, aboard, Beside(), BridgeAct.AnchorFeed); Click(p, B(49, 10), shore, BridgeAct.AnchorFeed); int laid = s?.Planks.Count(x => x) ?? 0; bool each = s != null && s.Planks[0] && s.Planks[^1]; Hold(p, "nothing"); double was = s?.Length ?? 0; Click(p, aboard, Beside(), BridgeAct.AnchorTune, true); bool deeper = s?.Length > was; Click(p, aboard, Beside(), BridgeAct.AnchorDismantle);
+              Check("a post aboard a ship answers to every click", tied && laid == 2 && each && deeper && SpanAt(B(49, 10)) == null && Same(had, Has(p)), $"{(s == null ? "no bridge, told: " + p.Last : $"{(tied ? "tied to the ship" : "not tied to the ship")}, {laid} bays laid{(each ? ", one from each end" : "")}, let down {(deeper ? "yes" : "no")}")}; before {Line(had)}; after {Line(Has(p))}");
+              p.Told.Clear(); var far = Beside().AddCopy(0, 0, 12); Hold(p, "ropewerks:coil"); Click(p, aboard, far, BridgeAct.AnchorCoil); Check("but not from twelve blocks off", p.Told.Count == 0, $"told: {(p.Last == "" ? "nothing" : p.Last)}"); atlas.RemoveBody(raft.Id); }
 
             // --- lane 31: what the post promises. A load that comes little by little up to a tenth less than that, it holds. With a quarter more it breaks
             Posts(31, 10); var p31 = New(Coil("reed", 24), Stack("game:plank-oak", 40)); var s31 = String(p31, 31, 10); Feed(p31, A(31), s31, "game:plank"); double says = Rigger.Limit(s31, SpanMeta.Unpack(s31.Note)); var on31 = Load(s31, says * .1);
