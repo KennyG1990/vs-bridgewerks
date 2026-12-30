@@ -97,6 +97,8 @@ namespace BridgeRobot
             foreach (var r in all) if (r.Prop != null) sapi.World.BlockAccessor.BreakBlock(r.Prop, null);
             var pieces = new Dictionary<Rim, Guid>(); foreach (var r in new[] { three, deep }) { var cells = new List<BlockPos> { r.B, Two(r.B) }; for (int y = 1; y < 4; y++) for (int x = -1; x <= 1; x++) for (int z = -1; z <= 3; z++) cells.Add(r.B.AddCopy(x, -y, z)); pieces[r] = atlas.Assemble("bridgerobot-rim", cells).Id; }
             double massive = atlas.GetBody(pieces[deep]).Mass / 1000; long from = sapi.World.ElapsedMilliseconds; double Since() => (sapi.World.ElapsedMilliseconds - from) / 1000.0; double told = 0; bool set = false;
+            // A jolt comes and goes between two looks. So the pull that tore a rope is taken in the step in which it tears.
+            void Tore(ISpan b) { foreach (var r in all) if (r.S.Id == b.Id) r.Peak = Math.Max(r.Peak, b.Strain); } atlas.SpanBroke += Tore;
             while (Since() < 90)
             {
                 yield return .01;
@@ -105,7 +107,7 @@ namespace BridgeRobot
                 if (Since() > told) { told += 5; foreach (var r in all) if (r != firm && r != stays) Say(FormattableString.Invariant($"after {Since():0} s, {r.Name}: {r}")); }
                 if (Since() > 45 && set && (!heavy || light.OnBlock && soil.OnBlock)) break;
             }
-            yield return 3;
+            yield return 3; atlas.SpanBroke -= Tore;
 
             bool Holds(Rim r) => r.S.State == SpanState.Intact && atlas.GetSpan(r.S.Id) != null;
             bool Post(Rim r) => r.OnBlock && new[] { r.S.BLeft, r.S.BRight }.All(e => sapi.World.BlockAccessor.GetBlock(e.Cell) is BridgeWerks.BlockAnchor);
@@ -147,7 +149,7 @@ namespace BridgeRobot
             // Each of the two posts comes down by itself, and the deck that is left between them holds them together. Whether the ropes hold the swing is close: worked out with a chain it is 44 to 83 % of them, by how heavy the posts are, and the first run had 103.
             // So either they hang there, or the ropes are torn, and then because they were pulled as hard as they bear, and the posts lie at the bottom.
             bool torn = decked.S.State is SpanState.HangingFromA or SpanState.HangingFromB or SpanState.Collapsed; bool hangs = Hangs(decked, fast[decked], out string deckHangs);
-            Check(decked.Name + ": the deck pulls both posts off the rim, and they hang below the other bank or tear off", torn ? decked.Peak > .95 && decked.Drop > 15 : hangs, $"{(torn ? $"torn after {decked.ToreAfter:0.0} s, {decked.ToreAt:0.0} lower, pulled with {100 * decked.Peak:0} % of what the ropes bear" : deckHangs)}; {decked}");
+            Check(decked.Name + ": the deck pulls both posts off the rim, and they hang below the other bank or tear off", torn ? decked.Peak >= 1 && decked.Drop > 15 : hangs, $"{(torn ? $"torn after {decked.ToreAfter:0.0} s, {decked.ToreAt:0.0} lower, pulled with {100 * decked.Peak:0} % of what the ropes bear" : deckHangs)}; {decked}");
 
             foreach (var r in new[] { light, soil, decked })
             {

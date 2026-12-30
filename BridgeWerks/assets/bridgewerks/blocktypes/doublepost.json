@@ -32,8 +32,11 @@
     }
   ],
   "attributesByType": {
-    "*-sill-ns": {},
+    "*-sill-ns": {
+      "atlasStrength": 380
+    },
     "*": {
+      "atlasStrength": 380,
       "handbook": {
         "exclude": true
       }

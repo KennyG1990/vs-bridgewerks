@@ -36,8 +36,11 @@
     }
   ],
   "attributesByType": {
-    "*-beam-ns": {},
+    "*-beam-ns": {
+      "atlasStrength": 380
+    },
     "*": {
+      "atlasStrength": 380,
       "handbook": {
         "exclude": true
       }
