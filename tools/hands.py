@@ -83,7 +83,7 @@ try:
     h.wait(lambda: h.editor("state").get("pid") == ed.pid, 120)
     settle(); say("in world"); seen = 0; short = False
     for part in parts:
-        if short and part in ("reload", "after", "down"): say("SKIPPED", part + ": the bridge of ten blocks did not get its whole deck"); continue
+        if short and part in ("reload", "after", "hangs", "down"): say("SKIPPED", part + ": the bridge of ten blocks did not get its whole deck"); continue
         say("----", part)
         if part == "reload":
             if again(): continue
