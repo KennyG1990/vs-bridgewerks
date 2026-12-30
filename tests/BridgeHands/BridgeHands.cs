@@ -87,7 +87,7 @@ namespace BridgeHands
             api.ChatCommands.Create("hands").WithArgs(api.ChatCommands.Parsers.Word("part")).HandleWith(a =>
             {
                 capi.Settings.Bool["immersiveMouseMode"] = true; capi.Input.MouseWorldInteractAnyway = true; told.Clear(); LetGo();
-                run = ((string)a[0] switch { "make" => Make(), "ten" => Ten(), "thirty" => Thirty(), "lead" => Lead(), "snap" => Snap(), "cut" => Cut(), "chain" => ChainCut(), "after" => After(), "down" => Down(), "towers" => Towers(), var x => throw new Exception("no part called " + x) }).GetEnumerator(); wait = 0; return TextCommandResult.Success();
+                run = ((string)a[0] switch { "make" => Make(), "ten" => Ten(), "thirty" => Thirty(), "lead" => Lead(), "snap" => Snap(), "cut" => Cut(), "chain" => ChainCut(), "after" => After(), "hangs" => Hangs(), "down" => Down(), "towers" => Towers(), var x => throw new Exception("no part called " + x) }).GetEnumerator(); wait = 0; return TextCommandResult.Success();
             });
         }
         public override void Dispose() { harmony?.UnpatchAll("bridgehands"); me = null; }
@@ -99,7 +99,7 @@ namespace BridgeHands
         /// <summary>Hands off everything: no key is held and the inventory is shut. So a part that breaks off does not spoil the ones after it.</summary>
         void LetGo()
         {
-            window = false; foreach (string k in held.ToArray()) Key(k, false); mouse.Invoke(game, new object[] { EnumMouseButton.Right, false });
+            window = false; frames.Each = null; foreach (string k in held.ToArray()) Key(k, false); mouse.Invoke(game, new object[] { EnumMouseButton.Right, false });
             foreach (var g in capi.Gui.OpenedGuis.ToArray()) if (g.GetType().Name == "GuiDialogInventory") g.TryClose();
         }
         void Centre()
@@ -127,6 +127,8 @@ namespace BridgeHands
             while (clock.Elapsed.TotalSeconds < most)
             {
                 double dx = to.X - Me.Pos.X, dz = to.Z - Me.Pos.Z; if (Math.Sqrt(dx * dx + dz * dz) < near) break;
+                // Down in the canyon nothing that follows can tell anything. No bridge sags that deep.
+                if (Me.Pos.Y < top - 7) throw new Exception($"the player fell into the canyon at {Me.Pos.X - x0:0.0} / {Me.Pos.Z - z0:0.0}, on the way to {to.X - x0:0.0} / {to.Z - z0:0.0}");
                 // against something: a step aside, now to one side and now to the other
                 if (clock.Elapsed.TotalSeconds - since > 1.2) { since = clock.Elapsed.TotalSeconds; if (was.DistanceTo(Me.Pos.XYZ) < .25) { stuck++; string side = left ? "walkleft" : "walkright"; left = !left; Key(side, true); yield return .35; Key(side, false); } was = Me.Pos.XYZ; }
                 Look(new Vec3d(to.X, Me.Pos.Y + Me.LocalEyePos.Y - .3, to.Z)); Key("walkforward", true); yield return .02;
@@ -174,7 +176,7 @@ namespace BridgeHands
                 for (int i = 0; i < 300 && !Ground(); i++) { Me.Pos.Motion.Set(0, 0, 0); Me.Pos.SetPos(x0 - 1.7, top + 3, z0 + .5); yield return .05; }
                 for (int i = 0; i < 50 && !Stands(); i++) yield return .1; if (!Stands()) Log($"  not on the bank yet: {Me.Pos.X - x0:0.0} along, {Me.Pos.Y - top - 1:0.0} high, the ground is {(Ground() ? "there" : "not there")}");
             }
-            if (!Stands()) throw new Exception("the player does not get onto the bank"); foreach (var w in Server(() => Yard.Player.Entity.GetBehavior<EntityBehaviorHealth>().Health = 15)) yield return w; yield return .8;
+            if (!Stands()) throw new Exception("the player does not get onto the bank"); foreach (var w in Server(() => Yard.Player.Entity.GetBehavior<EntityBehaviorHealth>().Health = 15)) yield return w; yield return .8; if (!Stands()) throw new Exception($"the player does not stay on the bank: {Me.Pos.X - x0:0.0} along, {Me.Pos.Y - top - 1:0.0} high");
         }
 
         /// <summary>A post at the edge of the bank, set with a click on the ground.</summary>
@@ -261,7 +263,7 @@ namespace BridgeHands
         IEnumerable<double> Ten()
         {
             foreach (var w in Site(0, 10)) yield return w; foreach (var w in Give(("bridgewerks:anchor-north", 2), ("ropewerks:coil-reed*10", 1), ("ropewerks:coil-reed*10", 1), ("ropewerks:coil-reed*10", 1), ("game:plank-oak", 40), ("game:axe-flint", 1))) yield return w; double had = Rope;
-            foreach (var w in Round(false)) yield return w; foreach (var w in StringIt(0, 1, "t0")) yield return w; var b = Bridge;
+            foreach (var w in StringIt(0, 1, "t0")) yield return w; var b = Bridge;
             Check("two clicks string a bridge over ten blocks", b is { State: SpanState.Intact } && b.Planks.All(p => !p), $"{(b == null ? "nothing hangs there" : $"{b.Length:0.0} blocks a side, {b.Stations} bays")}, told: {told.LastOrDefault()}, {had - Rope:0.0} blocks of rope used"); if (b == null) yield break;
             Look(P(5, .5, .5)); foreach (var w in Shot("t1-cables", true)) yield return w;
             // by hand, from where one stands: the nearest open bay, then a step onto it and the next one
@@ -353,7 +355,11 @@ namespace BridgeHands
         IEnumerable<double> After()
         {
             foreach (var w in Site(0, 10, dig: false)) yield return w; var b = Bridge; Check("after loading the bridge of ten blocks is there", b is { State: SpanState.Intact } && b.Planks.All(p => p), $"{(b == null ? "gone" : $"{b.State}, {b.Planks.Count(p => p)} of {b.Stations} bays, {b.Length:0.0} blocks")}"); if (b != null) { var t = new Trip(); foreach (var w in Over(true, false, t, _ => Half("a1-loaded-again"))) yield return w; Check("and it still bears", t.Over && t.Hurt <= 0, $"{Told(t)}"); }
-            foreach (var w in Site(6, 10, dig: false)) yield return w; b = Bridge; Check("the cut one still hangs", b?.State is SpanState.HangingFromA or SpanState.HangingFromB, $"{b?.State.ToString() ?? "gone"}"); Look(P(5, .5, -3)); foreach (var w in Shot("a2-cut-and-loaded")) yield return w;
+        }
+        /// <summary>The one that was cut before the world was loaded again.</summary>
+        IEnumerable<double> Hangs()
+        {
+            foreach (var w in Site(6, 10, dig: false)) yield return w; var b = Bridge; Check("the cut one still hangs", b?.State is SpanState.HangingFromA or SpanState.HangingFromB, $"{b?.State.ToString() ?? "gone"}"); Look(P(5, .5, -3)); foreach (var w in Shot("a2-cut-and-loaded")) yield return w;
         }
 
         /// <summary>Taken down: refused while somebody stands on it, and everything back in the bag afterwards.</summary>
