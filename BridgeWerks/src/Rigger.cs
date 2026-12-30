@@ -84,6 +84,12 @@ namespace BridgeWerks
         /// </summary>
         public static double Moving(double restingKg, bool suspension) => suspension ? restingKg : restingKg / 2;
 
+        /// <summary>
+        /// How many times as hard a load pulls at the worse of the two ropes when a bridge is no rectangle seen from above. One post further back than the one beside it twists the deck, and that rope carries more than its half:
+        /// all of it when it stands as far back as the bridge is wide. A bank that only lies aside costs up to a twelfth. The check of the sums compares it with the physics.
+        /// </summary>
+        public static double Twist(double spanLeft, double spanRight, double width) => 1.08 * Math.Min(2, 1 + Math.Abs(spanLeft - spanRight) / Math.Max(.5, width));
+
         /// <summary>How many kilograms more it bears at rest, on the middle line of the deck, wherever along the bridge they stand. Nothing if the deck alone is too much.</summary>
         /// <param name="harder">How many times as hard its ropes pull as they should with that deck, because it hangs crooked and pulls at itself.</param>
         /// <param name="besides">What pulls at each rope besides the deck, in newtons: the wind, or somebody who is on it already.</param>

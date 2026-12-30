@@ -545,24 +545,16 @@ namespace BridgeWerks
             {
                 var offA = wAR - wAL;
                 var offB = wBR - wBL;
-                if (!hasAL && hasAR) tAL = tAR.AddCopy(-offA.X, 0, -offA.Z);
-                if (!hasAR && hasAL) tAR = tAL.AddCopy(offA.X, 0, offA.Z);
-                if (!hasBL && hasBR) tBL = tBR.AddCopy(-offB.X, 0, -offB.Z);
-                if (!hasBR && hasBL) tBR = tBL.AddCopy(offB.X, 0, offB.Z);
+                // Where only one side has a saddle, both cables lie on that one.
+                if (!hasAL) tAL = tAR; if (!hasAR) tAR = tAL; if (!hasBL) tBL = tBR; if (!hasBR) tBR = tBL;
 
-                // If both left and right resolved to the exact same single center saddle block, spread symmetrically across width
-                if (tAL.SquareDistanceTo(tAR) < 0.04)
+                // Two cables on one saddle lie side by side on it, at most as far apart as the saddle is wide. Beside the block nothing would carry them.
+                static void SideBySide(ref Vec3d l, ref Vec3d r, Vec3d across)
                 {
-                    var midA = tAL.Clone();
-                    tAL = midA.AddCopy(-offA.X * 0.5, 0, -offA.Z * 0.5);
-                    tAR = midA.AddCopy(offA.X * 0.5, 0, offA.Z * 0.5);
+                    if (l.SquareDistanceTo(r) >= 0.04) return; double most = Math.Max(Math.Abs(across.X), Math.Abs(across.Z)), part = most > 1e-6 ? Math.Min(0.5, 0.42 / most) : 0; var mid = l;
+                    (l, r) = (mid.AddCopy(-across.X * part, 0, -across.Z * part), mid.AddCopy(across.X * part, 0, across.Z * part));
                 }
-                if (tBL.SquareDistanceTo(tBR) < 0.04)
-                {
-                    var midB = tBL.Clone();
-                    tBL = midB.AddCopy(-offB.X * 0.5, 0, -offB.Z * 0.5);
-                    tBR = midB.AddCopy(offB.X * 0.5, 0, offB.Z * 0.5);
-                }
+                SideBySide(ref tAL, ref tAR, offA); SideBySide(ref tBL, ref tBR, offB);
 
                 // Keep tower left/right aligned with deck left/right (never crossed)
                 if ((tAR - tAL).Dot(offA) < 0) (tAL, tAR) = (tAR, tAL);
