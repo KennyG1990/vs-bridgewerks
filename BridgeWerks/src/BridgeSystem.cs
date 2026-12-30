@@ -456,7 +456,7 @@ namespace BridgeWerks
 
             if (sel.Position.Equals(sess.AnchorA) || (sess.PairedA != null && sel.Position.Equals(sess.PairedA)))
             {
-                Err(by, "same-anchor");
+                Tell(by, "cancelled");
                 return true;
             }
 
@@ -541,20 +541,18 @@ namespace BridgeWerks
             bool isGrand = false;
             string paint = null;
 
-            if ((hasAL || hasAR) && (hasBL || hasBR))
+            // A tower counts when there is a saddle over every post: over each its own, or one that both can reach.
+            if (hasAL && hasAR && hasBL && hasBR)
             {
                 var offA = wAR - wAL;
                 var offB = wBR - wBL;
-                // Where only one side has a saddle, both cables lie on that one.
-                if (!hasAL) tAL = tAR; if (!hasAR) tAR = tAL; if (!hasBL) tBL = tBR; if (!hasBR) tBR = tBL;
-
-                // Two cables on one saddle lie side by side on it, at most as far apart as the saddle is wide. Beside the block nothing would carry them.
-                static void SideBySide(ref Vec3d l, ref Vec3d r, Vec3d across)
+                // Two cables on one saddle hang straight over the edges of the deck, and so do the hangers. From a cable further in they would lean and pull harder.
+                static void Apart(ref Vec3d l, ref Vec3d r, Vec3d across)
                 {
-                    if (l.SquareDistanceTo(r) >= 0.04) return; double most = Math.Max(Math.Abs(across.X), Math.Abs(across.Z)), part = most > 1e-6 ? Math.Min(0.5, 0.42 / most) : 0; var mid = l;
-                    (l, r) = (mid.AddCopy(-across.X * part, 0, -across.Z * part), mid.AddCopy(across.X * part, 0, across.Z * part));
+                    if (l.SquareDistanceTo(r) >= 0.04) return; var mid = l;
+                    (l, r) = (mid.AddCopy(-across.X * 0.5, 0, -across.Z * 0.5), mid.AddCopy(across.X * 0.5, 0, across.Z * 0.5));
                 }
-                SideBySide(ref tAL, ref tAR, offA); SideBySide(ref tBL, ref tBR, offB);
+                Apart(ref tAL, ref tAR, offA); Apart(ref tBL, ref tBR, offB);
 
                 // Keep tower left/right aligned with deck left/right (never crossed)
                 if ((tAR - tAL).Dot(offA) < 0) (tAL, tAR) = (tAR, tAL);
@@ -1123,10 +1121,11 @@ namespace BridgeWerks
                 // The pull is hardest at the posts, so that is where the first strands part.
                 if (sp.Strain > Parts) Sound(sp.Spec.Cable?.Chain == true ? "effect/anvilhit1" : "effect/roperip", sapi.World.Rand.Next(2) == 0 ? pts[0] : pts[^1], 24, 1.5f, .35f);
             }
-            // Cancel preview if player put away their RopeWerks coil
+            // A begun rope stays begun while a coil of it is in the hotbar and nobody walks off with it. So the post on the other side can be set with the rope in tow.
             foreach (var uid in activeStringing.Keys.ToList())
             {
-                if (sapi.World.PlayerByUid(uid) is not IServerPlayer sp || sp.InventoryManager?.ActiveHotbarSlot?.Itemstack?.Collectible is not ItemCoil)
+                string of = activeStringing[uid].CoilCode;
+                if (sapi.World.PlayerByUid(uid) is not IServerPlayer sp || sp.InventoryManager?.GetHotbarInventory()?.Any(s => s?.Itemstack?.Collectible is ItemCoil c && c.Code.ToString() == of) != true || sp.Entity == null || sp.Entity.Pos.XYZ.DistanceTo(activeStringing[uid].WorldA) > 300)
                 {
                     activeStringing.Remove(uid);
                     if (sapi.World.PlayerByUid(uid) is IServerPlayer online) SendPreview(online, null);

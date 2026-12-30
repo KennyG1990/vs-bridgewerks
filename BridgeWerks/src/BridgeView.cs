@@ -87,7 +87,8 @@ namespace BridgeWerks
             if (capi?.World?.Player?.Entity is not { } me || atlas == null || hint == null) return;
             (aimedSpan, aimedSlat, aimedHasLantern) = (null, -1, false);
 
-            if (preview != null)
+            // With the rope in tow, but only while its owner has the coil or a post in hand. They may eat something on the way.
+            if (preview != null && capi.World.Player.InventoryManager.ActiveHotbarSlot?.Itemstack is { } inHand && (inHand.Collectible is ItemCoil || inHand.Block is BlockAnchor))
             {
                 var pA = new Vec3d(preview.Ax, preview.Ay, preview.Az);
                 var pB = PreviewTarget(me);
@@ -154,6 +155,7 @@ namespace BridgeWerks
             var from = new BlockPos((int)Math.Floor(a.X), (int)Math.Floor(a.Y), (int)Math.Floor(a.Z), 0); var ba = capi.World.BlockAccessor;
             // Each bank has one post or two. The bridge hangs on two only when both banks have them.
             var (fromTwo, postTwo) = (BridgeSystem.SiblingOf(ba, from), post == null ? null : BridgeSystem.SiblingOf(ba, post)); bool pairs = fromTwo != null && (post == null || postTwo != null);
+            // Over two posts both saddles count, and the lower one decides.
             if (TowerOver(from, pairs ? fromTwo : null) is { } here && (post == null ? here : TowerOver(post, pairs ? postTwo : null)) is { } there)
             {
                 (main, towerRise) = (Rigger.MainSag(across, here, there), post == null ? 0 : rise + there - here);
@@ -166,11 +168,11 @@ namespace BridgeWerks
             return outlook.Says;
         }
 
-        /// <summary>How high the saddle over a post, or over the second post of the same bank, holds the main cable over the knots of the deck.</summary>
+        /// <summary>How high the saddle over a post holds the main cable over the knots of the deck. Where a bank has two posts, the lower one of their saddles. Nothing when one of them has none.</summary>
         double? TowerOver(BlockPos post, BlockPos beside)
         {
-            var ba = capi.World.BlockAccessor; var at = BridgeSystem.SaddleOver(ba, post) ?? (beside == null ? null : BridgeSystem.SaddleOver(ba, beside));
-            return at != null && ba.GetBlock(at) is BlockSaddle s ? at.Y + s.CableSeatY - post.Y - .78 : null;
+            var ba = capi.World.BlockAccessor; double? One(BlockPos p) => BridgeSystem.SaddleOver(ba, p) is { } at && ba.GetBlock(at) is BlockSaddle s ? at.Y + s.CableSeatY - p.Y - .78 : null;
+            var first = One(post); return beside == null || first == null ? first : One(beside) is { } second ? Math.Min(first.Value, second) : null;
         }
 
         void OnMouseDown(MouseEvent e)
@@ -525,7 +527,7 @@ namespace BridgeWerks
                 var tBL = new Vec3d(tw[6], tw[7], tw[8]) - t.Origin;
                 var tBR = new Vec3d(tw[9], tw[10], tw[11]) - t.Origin;
 
-                // The cable that is drawn is the one that is calculated. Between low towers it runs down below the deck: beside it on the outside, and there it holds the deck up by struts and not by hangers.
+                // The cable that is drawn is the one that is calculated. Between low towers it comes down to the deck, and there it runs past it on the outside.
                 double overSag = sp.MainSag;
 
                 double mainRad = isGrand
@@ -538,8 +540,13 @@ namespace BridgeWerks
                     var p = Lerp(a, b, s) - new Vec3d(0, 4.0 * s * (1.0 - s) * overSag, 0); double beside = GameMath.Clamp((0.7 - (p.Y - edge.Y + t.Origin.Y)) / 0.7, 0, 1) * (mainRad + 0.12);
                     var away = edge - other; away.Y = 0; double far = away.Length(); return beside <= 0 || far < 1e-4 ? p : p + away * (beside / far);
                 }
-                var strutSkin = isGrand ? metalSkin : Skin("game:block/wood/planks/oak1"); var strutBuf = isGrand ? metalBuf : DeckOn(strutSkin.atlasTextureId);
-                void Hold(Vec3d edge, Vec3d cable) { if (cable.Y < edge.Y - 0.1) AddTubeSegment(strutBuf, edge, cable, Math.Max(0.06, hangRad), strutSkin); else AddTubeSegment(ropeBuf, edge, cable, hangRad, ropeSkin); }
+                // One saddle for two cables: a beam across it holds them over the edges of the deck.
+                foreach (var (l, r) in new[] { (tAL, tAR), (tBL, tBR) })
+                {
+                    bool Saddle(Vec3d p) => capi.World.BlockAccessor.GetBlock(new BlockPos((int)Math.Floor(p.X + t.Origin.X), (int)Math.Floor(p.Y + t.Origin.Y), (int)Math.Floor(p.Z + t.Origin.Z), 0)) is BlockSaddle;
+                    if (!Saddle((l + r) * 0.5) || Saddle(l) && Saddle(r)) continue; var beam = isGrand ? metalSkin : Skin("game:block/wood/planks/oak1"); var past = r - l; past *= 0.12 / Math.Max(0.1, past.Length()); var under = new Vec3d(0, -mainRad - 0.06, 0);
+                    AddTubeSegment(isGrand ? metalBuf : DeckOn(beam.atlasTextureId), l - past + under, r + past + under, 0.09, beam);
+                }
 
                 // Main span sweeping catenary cables + vertical suspenders + painted steel cable-band clamps!
                 int clampStep = n > 28 ? 2 : 1;
@@ -555,7 +562,8 @@ namespace BridgeWerks
                     {
                         var dL = lPts[i] - t.Origin;
                         var dR = rPts[i] - t.Origin;
-                        Hold(dL, oL0); Hold(dR, oR0);
+                        AddTubeSegment(ropeBuf, dL, oL0, hangRad, ropeSkin);
+                        AddTubeSegment(ropeBuf, dR, oR0, hangRad, ropeSkin);
 
                         // Painted riveted steel cable-band clamps wrapping the sweeping main cable at every suspender joint
                         if (isGrand)
