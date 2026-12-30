@@ -1,5 +1,5 @@
 """Plays BridgeWerks in the real game window (the editor without a screen), with keys and mouse, as a survival player. Needs the vs-live repository beside this one.
-Usage: hands.py ten,thirty,... [build]. The parts run one after the other in one world: make, ten, thirty, lead, snap, cut, chain, towers, reload (loads the world again), after (the bridge of ten), hangs (the cut one), down.
+Usage: hands.py ten,thirty,... [build]. The parts run one after the other in one world: make, ten, thirty, lead, snap, cut, chain, towers, light (a person on two bays), reload (loads the world again), after (the bridge of ten), hangs (the cut one), down.
 VSLIVE_ROOT points at the editor, ATLAS_CORE and ROPEWERKS at the sources to build against, CLIENT_PORT and SIZE=1280x720 are optional. Pictures and logs end up in run/hands."""
 import importlib.util, json, os, re, shutil, subprocess, sys, time, uuid, zipfile
 from pathlib import Path
@@ -81,8 +81,9 @@ wide, high = os.environ.get("SIZE", "1280x720").split("x"); start = subprocess.S
 ed = subprocess.Popen([str(ROOT / "bin/VsLive.Editor.exe"), "--headless", "--play", "--width", wide, "--height", high, "--api-port", str(h.G), "--world", world, "--mod", str(blank)], cwd=ROOT, env=env, startupinfo=start)
 try:
     h.wait(lambda: h.editor("state").get("pid") == ed.pid, 120)
-    settle(); say("in world"); seen = 0
+    settle(); say("in world"); seen = 0; short = False
     for part in parts:
+        if short and part in ("reload", "after", "down"): say("SKIPPED", part + ": the bridge of ten blocks did not get its whole deck"); continue
         say("----", part)
         if part == "reload":
             if again(): continue
@@ -97,6 +98,7 @@ try:
                 elif t.startswith("DONE"): done = True
                 else: say(t[:600])
             seen = len(now); time.sleep(.1)
+            if done and part == "ten": short = not any(t.startswith("PASS and the rest from the post") for t in now)
             if (run / "data/Logs/client-crash.log").exists(): say("FAIL the game crashed"); break
             if (run / "stop").exists(): say("FAIL stopped by hand"); break        # an empty file called stop ends the run in an orderly way
         if not done: say("FAIL the part did not come to an end"); break

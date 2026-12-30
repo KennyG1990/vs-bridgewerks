@@ -142,9 +142,12 @@ namespace BridgeWerks
             _ => null
         };
 
+        /// <summary>How high above its foot a post holds a rope: at its top, and just under its cleats. A deck between towers is nearly level. From down there it begins no higher than a step, so one walks onto it. From the top it would be too high, and whoever went on would fall under it.</summary>
+        internal const double KnotY = 0.78, CleatY = 0.54;
+
         RopeEnd AnchorEnd(BlockPos pos, Vec3d offsetLocal = null)
         {
-            var off = offsetLocal ?? new Vec3d(0.5, 0.78, 0.5);
+            var off = offsetLocal ?? new Vec3d(0.5, KnotY, 0.5);
             if (Atlas.TryFindAboard(pos, out var body, out var cell))
                 return RopeEnd.ToBody(body.Id, new Vec3d(cell.X + off.X, cell.Y + off.Y, cell.Z + off.Z), cell);
             return RopeEnd.ToWorld(new Vec3d(pos.X + off.X, pos.InternalY + off.Y, pos.Z + off.Z), pos.Copy());
@@ -652,6 +655,8 @@ namespace BridgeWerks
                 }
             }
 
+            if (towers != null) foreach (var end in new[] { aL, aR, bL, bR }) end.At.Y -= KnotY - CleatY;
+
             // Grand suspension spans hang razor-flat (~0.8% slack) under overhead cables + stiffening truss; standard suspension ~1.5%; catenary ~6%.
             double deckSpanLen = towers is { Count: >= 4 }
                 ? (isGrand ? Math.Round(chord * 1.008 + 0.06, 2) : Math.Round(chord * 1.015 + 0.08, 1))
@@ -766,10 +771,10 @@ namespace BridgeWerks
 
             width = GameMath.Clamp(defaultWidth, 1.0, 4.0);
             double hw = width * 0.5;
-            aL = AnchorEnd(posA, new Vec3d(0.5 - side.X * hw, 0.78, 0.5 - side.Z * hw));
-            aR = AnchorEnd(posA, new Vec3d(0.5 + side.X * hw, 0.78, 0.5 + side.Z * hw));
-            bL = AnchorEnd(posB, new Vec3d(0.5 - side.X * hw, 0.78, 0.5 - side.Z * hw));
-            bR = AnchorEnd(posB, new Vec3d(0.5 + side.X * hw, 0.78, 0.5 + side.Z * hw));
+            aL = AnchorEnd(posA, new Vec3d(0.5 - side.X * hw, KnotY, 0.5 - side.Z * hw));
+            aR = AnchorEnd(posA, new Vec3d(0.5 + side.X * hw, KnotY, 0.5 + side.Z * hw));
+            bL = AnchorEnd(posB, new Vec3d(0.5 - side.X * hw, KnotY, 0.5 - side.Z * hw));
+            bR = AnchorEnd(posB, new Vec3d(0.5 + side.X * hw, KnotY, 0.5 + side.Z * hw));
         }
 
         // ------------------------------------------------------------ 2. Anchor Feed Decking (Slide slats/roadway out from either anchor)
