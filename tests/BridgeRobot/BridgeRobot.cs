@@ -223,7 +223,7 @@ namespace BridgeRobot
 
         IEnumerable<double> All()
         {
-            foreach (var w in Ground(64)) yield return w; Blow("still"); yield return 1;
+            foreach (var w in Ground(65)) yield return w; Blow("still"); yield return 1;
             Recipes();
             int id = 900001; Somebody New(params ItemStack[] what) { var p = Person("robot" + id, id++); Fill(p, what); return p; }
 
@@ -425,6 +425,14 @@ namespace BridgeRobot
             foreach (var p in new[] { A(26), B(26, 20) }) for (int i = 1; i <= 5; i++) Set("air", p.AddCopy(0, i, 0)); double before26 = s26.LeftPoints[s26.LeftPoints.Count / 2].Y; yield return 3;
             Check("without its towers a suspension bridge comes down to its own sag", s26.State != SpanState.Intact || before26 - s26.LeftPoints[s26.LeftPoints.Count / 2].Y > .8, $"its middle sank by {before26 - s26.LeftPoints[s26.LeftPoints.Count / 2].Y:0.00} after both towers were taken away, {s26.State}, {Bear(s26)}");
             Check("a tower of hay does not bear a tonne and a half", s27.State != SpanState.Intact || Bear(s27).Contains("gone") || sapi.World.BlockAccessor.GetBlock(A(27).AddCopy(0, 5, 0)).Id == 0, $"{s27.State}, {s27.Tension / 9.81:0} kg in the rope over ten blocks of hay, {100 * s27.Strain:0} % of the rope used, {Bear(s27)}");
+            // --- lane 64: one of the two towers stands aboard a ship
+            { var post = A(64); var land = B(64, 10); for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) for (int i = 2; i < 5; i++) Set("game:rock-granite", post.AddCopy(x, -i, z)); for (int i = 1; i < 4; i++) Set("game:rock-granite", land.AddCopy(0, -i, 0));
+              Set("game:planks-oak-ud", post.AddCopy(0, -1, 0)); foreach (var q in new[] { post, land }) { Set("bridgewerks:anchor-east", q); for (int i = 1; i < 5; i++) Set("game:log-placed-oak-ud", q.AddCopy(0, i, 0)); Set("bridgewerks:saddle-east", q.AddCopy(0, 5, 0)); }
+              var ship = atlas.Assemble("bridgerobot-mast", new[] { post }.Concat(Enumerable.Range(-1, 7).Where(i => i != 0).Select(i => post.AddCopy(0, i, 0))).ToList()); ship.IsAnchored = true;
+              for (int i = 0; i < 40 && (atlas.LivePos(ship.Id, 0, 5, 0) is not { } q || sapi.World.BlockAccessor.GetBlock(q) is not BlockSaddle); i++) yield return .1;
+              var p = New(Coil("flax", 40)); var had = Has(p); Hold(p, "ropewerks:coil"); Click(p, atlas.LivePos(ship.Id, 0, 0, 0), ship.LocalToWorld(new Vec3d(.5, 0, 1.5)), BridgeAct.AnchorCoil); Click(p, land, new Vec3d(land.X + .5, oy, land.Z + 1.5), BridgeAct.AnchorCoil);
+              var s = SpanAt(land); yield return 1; var mast = ship.LocalToWorld(new Vec3d(.5, 5.5, .5)); double off = s?.TowerTops is { Count: >= 4 } tops ? new[] { tops[0], tops[1] }.Max(t => t.DistanceTo(mast)) : 99; bool holds = s != null && s.Spec.Style == SpanStyle.Suspension && Stand(s) && off < 1.2; string told = p.Last;
+              if (s != null) bridges.DismantleSpan(p.Player, s); Check("a tower aboard a ship holds a main cable too", holds && Same(had, Has(p)), $"{(s == null ? "no bridge" : $"{s.Spec.Style}, {(Stand(s) ? "both cables hold" : "a cable is off")}, {off:0.0} from the saddle on the ship to its tops")}, told: {told}; before {Line(had)}; after {Line(Has(p))}"); atlas.RemoveBody(ship.Id); }
             bool Stand(ISpan b) => Rigger.Slung(b) == (true, true); string Use(ISpan b) => string.Join(", ", b.TowerUse.Select(u => FormattableString.Invariant($"{100 * u:0}"))) + " %";
             Check("two cables on one saddle in the middle both stay on it", s51 != null && Stand(s51) && s51.TowerUse.All(u => u > 0), $"{(s51 == null ? "no bridge, told: " + p51.Last : $"{s51.Spec.Style}, {s51.Spec.Width:0.0} wide, {(Stand(s51) ? "both hold" : "one is off")}, towers used {Use(s51)}")}");
             { double Bears52() => Rigger.Limit(s52, SpanMeta.Unpack(s52.Note)); bool stood = Stand(s52); double says52 = Bears52(), ropes = Rigger.Bears(Rigger.Look(s52), s52.MainSag); string use = Use(s52); var on = Load(s52, says52 * .1); for (int i = 0; i <= 80; i++) { on.Properties.Weight = (float)(says52 * (.1 + .01 * i)); yield return .1; } yield return 2;

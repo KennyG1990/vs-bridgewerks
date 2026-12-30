@@ -185,7 +185,8 @@ namespace BridgeWerks
         {
             if (post == null) return null;
             var probe = new BlockPos(post.dimension);
-            int top = Math.Min(ba.MapSizeY - 2, post.Y + MaxTowerScanHeight);
+            // Aboard a ship the blocks stand in a space of their own, far higher than any map is.
+            int top = post.dimension == 0 ? Math.Min(ba.MapSizeY - 2, post.Y + MaxTowerScanHeight) : post.Y + MaxTowerScanHeight;
             for (int beside = 0; beside < 2; beside++)
                 for (int y = top; y >= post.Y + 2; y--)
                     for (int dx = -beside; dx <= beside; dx++)
@@ -645,10 +646,12 @@ namespace BridgeWerks
             // Detect overhead Suspension / Grand Cable Saddles above Anchor A & Anchor B (up to 64 blocks high!)
             var wAL = WorldOf(aL); var wAR = WorldOf(aR);
             var wBL = WorldOf(bL); var wBR = WorldOf(bR);
-            BlockPos posAL = aL.Cell ?? a;
-            BlockPos posAR = aR.Cell ?? a2 ?? a;
-            BlockPos posBL = bL.Cell ?? b;
-            BlockPos posBR = bR.Cell ?? b2 ?? b;
+            // The knot on a post aboard knows its place in the ship. What stands over the post is looked for where the ship's blocks are.
+            BlockPos Post(RopeEnd e, BlockPos or) => e.Tie == RopeTie.Body && e.Cell is { } c ? Atlas.LivePos(e.BodyId, c.X, c.Y, c.Z) ?? or : e.Cell ?? or;
+            BlockPos posAL = Post(aL, a);
+            BlockPos posAR = Post(aR, a2 ?? a);
+            BlockPos posBL = Post(bL, b);
+            BlockPos posBR = Post(bR, b2 ?? b);
 
             bool Over(BlockPos post, out Vec3d at, out bool grand, out string tint)
             {
@@ -700,10 +703,12 @@ namespace BridgeWerks
                 {
                     outA *= 1.0 / oLen;
                     var outB = outA * -1.0;
-                    var ancAL = FindShoreAnchorage(wAL, outA, posAL.dimension);
-                    var ancAR = FindShoreAnchorage(wAR, outA, posAR.dimension);
-                    var ancBL = FindShoreAnchorage(wBL, outB, posBL.dimension);
-                    var ancBR = FindShoreAnchorage(wBR, outB, posBR.dimension);
+                    // A ship is held by nothing ashore. Its towers are stayed to the posts on its deck.
+                    Vec3d Ashore(RopeEnd e, Vec3d leg, Vec3d outwards) => e.Tie == RopeTie.Body ? null : FindShoreAnchorage(leg, outwards, 0);
+                    var ancAL = Ashore(aL, wAL, outA);
+                    var ancAR = Ashore(aR, wAR, outA);
+                    var ancBL = Ashore(bL, wBL, outB);
+                    var ancBR = Ashore(bR, wBR, outB);
 
                     if (ancAL != null || ancAR != null || ancBL != null || ancBR != null)
                     {
@@ -1307,15 +1312,16 @@ namespace BridgeWerks
             Sound(sp.Spec.Cable?.Chain == true ? "effect/anvilhit1" : "effect/roperip", mid, 32);
         }
 
-        readonly Dictionary<Guid, long> towerTold = new();
+        readonly Dictionary<(Guid Bridge, bool Far, BlockPos Block), long> towerTold = new();
 
         /// <summary>A tower has let go of its main cable. It is heard, and whoever is near reads which block did not hold. The blocks stay where they are.</summary>
         void OnSpanTowerGaveWay(ISpan sp, int top, BlockPos weakest)
         {
+            if (!Ours(sp)) return;
             var at = sp.TowerTops.Count > top ? sp.TowerTops[top] : sp.LeftPoints[top < 2 ? 0 : sp.LeftPoints.Count - 1];
-            // Two cables on one tower come off together, and that is one message.
-            long now = sapi.World.ElapsedMilliseconds; if (towerTold.TryGetValue(sp.Id, out long last) && now - last < 1000) return;
-            if (towerTold.Count > 64) towerTold.Clear(); towerTold[sp.Id] = now;
+            // Two cables on one tower come off together, and that is one message. Another tower that goes with it is one more.
+            var tower = (sp.Id, top > 1, weakest?.Copy()); long now = sapi.World.ElapsedMilliseconds; if (towerTold.TryGetValue(tower, out long last) && now - last < 1000) return;
+            if (towerTold.Count > 64) towerTold.Clear(); towerTold[tower] = now;
             Sound("effect/roperip", at, 48); Sound("block/woodcreak_1", at, 48, .6f);
             var post = WorldOf(top switch { 0 => sp.ALeft, 1 => sp.ARight, 2 => sp.BLeft, _ => sp.BRight }); int high = weakest == null || post == null ? 0 : weakest.Y - (int)Math.Floor(post.Y);
             string block = weakest == null ? null : sapi.World.BlockAccessor.GetBlock(weakest).GetPlacedBlockName(sapi.World, weakest);
