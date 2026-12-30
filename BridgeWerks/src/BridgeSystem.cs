@@ -394,25 +394,28 @@ namespace BridgeWerks
         static bool TiedTo(RopeEnd e, BlockPos pos, IAtlasPhysicsApi atlas) => e?.Cell != null &&
             (e.Tie == RopeTie.World && e.Cell.Equals(pos) || e.Tie == RopeTie.Body && atlas.TryFindAboard(pos, out var b, out var c) && e.BodyId == b.Id && e.Cell.Equals(c));
 
-        static bool OnPost(RopeEnd e, IAtlasPhysicsApi atlas, IWorldAccessor world) => e?.Cell is { } c && e.Tie switch
+        /// <summary>Whether that end is tied to a post. Land that is not loaded reads as air, so nothing can be seen there, and <paramref name="unseen"/> is the answer.</summary>
+        static bool OnPost(RopeEnd e, IAtlasPhysicsApi atlas, IWorldAccessor world, bool unseen = false) => e?.Cell is { } c && (e.Tie == RopeTie.World && world.BlockAccessor.GetChunkAtBlockPos(c) == null ? unseen : e.Tie switch
         {
             RopeTie.World => world.BlockAccessor.GetBlock(c),
             RopeTie.Body when atlas.GetBody(e.BodyId)?.GetBlockCode(c.X, c.Y, c.Z) is { } code => world.GetBlock(new AssetLocation(code)),
             _ => null
-        } is BlockAnchor;
+        } is BlockAnchor);
 
         /// <summary>
         /// The ropes that run from this post to another one and are no bridge yet: a first cable, and every rope that somebody tied between two posts with RopeWerks, no matter how it got across.
-        /// One that runs on a winch or through a pulley, or that only a grapnel holds, is none.
+        /// One that runs on a winch or through a pulley, or that only a grapnel holds, is none. A first cable stays one while its other bank is out of sight. Of a rope that was tied by hand nobody knows then
+        /// what is at its other end, unless whoever asks does: <paramref name="known"/>.
         /// </summary>
-        internal static IEnumerable<IRope> RopesAt(IAtlasPhysicsApi atlas, IWorldAccessor world, BlockPos post)
+        internal static IEnumerable<IRope> RopesAt(IAtlasPhysicsApi atlas, IWorldAccessor world, BlockPos post, bool known = false)
         {
             if (atlas == null || post == null) yield break;
             foreach (var r in atlas.Ropes)
             {
                 if (!TiedTo(r.A, post, atlas) && !TiedTo(r.B, post, atlas)) continue;
                 if (r.Spec is not { Straight: false, Grip: RopeGrip.Rope } || r.Guides is { Count: > 0 } || RopeSystem.OnWinch(r) || HookOps.HasToken(r.Note, "grapnelA") || HookOps.HasToken(r.Note, "grapnelB")) continue;
-                if (OnPost(r.A, atlas, world) && OnPost(r.B, atlas, world) && !atlas.Spans.Any(s => s.LeftRopeId == r.Id || s.RightRopeId == r.Id)) yield return r;
+                bool unseen = known || HookOps.HasToken(r.Note, FirstCable);
+                if (OnPost(r.A, atlas, world, unseen) && OnPost(r.B, atlas, world, unseen) && !atlas.Spans.Any(s => s.LeftRopeId == r.Id || s.RightRopeId == r.Id)) yield return r;
             }
         }
 
@@ -420,13 +423,13 @@ namespace BridgeWerks
         IRope FirstCableAt(BlockPos post) => Atlas.Ropes.FirstOrDefault(r => HookOps.HasToken(r.Note, FirstCable) && (TiedTo(r.A, post, Atlas) || TiedTo(r.B, post, Atlas)) && StillOurs(r)) ?? RopesAt(Atlas, sapi.World, post).FirstOrDefault();
 
         /// <summary>What is left of a first cable is still one while its other end lies loose. Tied to anything else, or thrown with a grapnel, it is a rope like any other.</summary>
-        bool StillOurs(IRope r) => !HookOps.HasToken(r.Note, "grapnelA") && !HookOps.HasToken(r.Note, "grapnelB") && new[] { r.A, r.B }.All(e => e.Tie == RopeTie.Loose || OnPost(e, Atlas, sapi.World));
+        bool StillOurs(IRope r) => !HookOps.HasToken(r.Note, "grapnelA") && !HookOps.HasToken(r.Note, "grapnelB") && new[] { r.A, r.B }.All(e => e.Tie == RopeTie.Loose || OnPost(e, Atlas, sapi.World, unseen: true));
 
-        /// <summary>The ropes between two banks with one or two posts each. It does not matter which of the posts they are tied to.</summary>
+        /// <summary>The ropes between two banks with one or two posts each. It does not matter which of the posts they are tied to. That these are posts is known, also of a bank that is out of sight by now.</summary>
         List<IRope> RopesBetween(BlockPos a, BlockPos a2, BlockPos b, BlockPos b2)
         {
             bool On(RopeEnd e, BlockPos p, BlockPos q) => TiedTo(e, p, Atlas) || q != null && TiedTo(e, q, Atlas);
-            return RopesAt(Atlas, sapi.World, a).Concat(RopesAt(Atlas, sapi.World, a2)).Where(r => On(r.A, a, a2) && On(r.B, b, b2) || On(r.A, b, b2) && On(r.B, a, a2)).DistinctBy(r => r.Id).ToList();
+            return RopesAt(Atlas, sapi.World, a, known: true).Concat(RopesAt(Atlas, sapi.World, a2, known: true)).Where(r => On(r.A, a, a2) && On(r.B, b, b2) || On(r.A, b, b2) && On(r.B, a, a2)).DistinctBy(r => r.Id).ToList();
         }
 
         /// <summary>Two ropes carry one bridge when they are of the same kind, equally thick and made fast in the same way.</summary>
@@ -764,11 +767,19 @@ namespace BridgeWerks
         /// <summary>Two ropes of one kind that somebody tied between the posts of two banks are all that a bridge hangs on. The first board makes one of them.</summary>
         ISpan FromTwoRopes(IServerPlayer by, BlockPos post)
         {
-            foreach (var one in RopesAt(Atlas, sapi.World, post).ToList())
+            foreach (var one in RopesAt(Atlas, sapi.World, post, known: true).ToList())
             {
                 var end = TiedTo(one.A, post, Atlas) ? one.B : one.A; var far = end.Tie == RopeTie.Body ? Atlas.LivePos(end.BodyId, end.Cell.X, end.Cell.Y, end.Cell.Z) : end.Cell;
                 if (far == null || CoilOf(one) is not { } coil || WorldOf(AnchorEnd(post)) is not { } here || WorldOf(AnchorEnd(far)) is not { } there || here.DistanceTo(there) < 2) continue;
                 int strands = coil.StrandsOf(one); bool spliced = IsSpliced(one);
+                if (end.Tie == RopeTie.World && !Loaded(far))
+                {
+                    // Nobody can see which posts and towers stand over there. Whoever walks over with a rope has seen them at the start.
+                    if (!RopesAt(Atlas, sapi.World, post, known: true).Concat(RopesAt(Atlas, sapi.World, FindSiblingAnchor(by, post), known: true)).Any(r => r.Id != one.Id && Alike(r, coil, strands, spliced)
+                        && new[] { r.A, r.B }.Any(e => e.Tie == RopeTie.World && e.Cell.Y == far.Y && e.Cell.HorizontalManhattenDistance(far) <= 5))) continue;
+                    Err(by, "bank-out-of-sight");
+                    return null;
+                }
                 // Over a small gap the other bank is near enough to be taken for the second post of this one.
                 var post2 = FindSiblingAnchor(by, post, far); var far2 = FindSiblingAnchor(by, far, post);
                 if (RopesBetween(post, post2, far, far2).FirstOrDefault(r => r.Id != one.Id && Alike(r, coil, strands, spliced)) is not { } two) continue;
