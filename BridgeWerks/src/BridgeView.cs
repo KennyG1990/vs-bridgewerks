@@ -596,10 +596,12 @@ namespace BridgeWerks
                 // Backstay cables: sweeping curved catenary down to Shoreline Anchorages (if built), or direct tower tie-backs!
                 if (meta.Backstays is { Length: >= 12 } bs)
                 {
-                    var bAL = new Vec3d(bs[0], bs[1], bs[2]) - t.Origin;
-                    var bAR = new Vec3d(bs[3], bs[4], bs[5]) - t.Origin;
-                    var bBL = new Vec3d(bs[6], bs[7], bs[8]) - t.Origin;
-                    var bBR = new Vec3d(bs[9], bs[10], bs[11]) - t.Origin;
+                    // Aboard a ship a stay runs down to the end of the deck, wherever the ship is now.
+                    Vec3d Foot(int k, RopeEnd end, Vec3d deck) => (end.Tie == RopeTie.Body ? deck : new Vec3d(bs[k], bs[k + 1], bs[k + 2])) - t.Origin;
+                    var bAL = Foot(0, sp.ALeft, lPts[0]);
+                    var bAR = Foot(3, sp.ARight, rPts[0]);
+                    var bBL = Foot(6, sp.BLeft, lPts[n]);
+                    var bBR = Foot(9, sp.BRight, rPts[n]);
 
                     if (slung.Left) AddSweepingBackstay(tAL, bAL, mainRad, hangRad, isGrand, ropeSkin, metalSkin, t.Origin, lPts[0].Y);
                     if (slung.Right) AddSweepingBackstay(tAR, bAR, mainRad, hangRad, isGrand, ropeSkin, metalSkin, t.Origin, rPts[0].Y);
