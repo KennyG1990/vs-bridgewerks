@@ -223,7 +223,7 @@ namespace BridgeRobot
 
         IEnumerable<double> All()
         {
-            foreach (var w in Ground(58)) yield return w; Blow("still"); yield return 1;
+            foreach (var w in Ground(59)) yield return w; Blow("still"); yield return 1;
             Recipes();
             int id = 900001; Somebody New(params ItemStack[] what) { var p = Person("robot" + id, id++); Fill(p, what); return p; }
 
@@ -361,6 +361,12 @@ namespace BridgeRobot
               BlockPos here = new(cx * 32 + 2, oy, z, 0), over = new(cx * 32 + 36, oy, z, 0); foreach (var q in new[] { here, here.AddCopy(0, 0, 2), over, over.AddCopy(0, 0, 2) }) { Set("game:rock-granite", q.AddCopy(0, -1, 0)); Set("bridgewerks:anchor-east", q); Set("bridgewerks:saddle-east", q.AddCopy(0, 5, 0)); }
               var p = New(Coil("flax", 90)); Coils(p, here); for (int c = (z - 1) >> 5; c <= (z + 3) >> 5; c++) sapi.WorldManager.UnloadChunkColumn(cx, c); bool gone = sapi.World.BlockAccessor.GetChunkAtBlockPos(here) == null; Coils(p, over); var s = SpanAt(over);
               Check("a long bridge keeps both posts and both towers of a bank that is out of sight", there && gone && s is { Spec: { Style: SpanStyle.Suspension, Width: > 1.9 } }, $"{(gone ? "the first bank is not loaded" : "the first bank stayed loaded, so this shows nothing")}; {(s == null ? "no bridge, told: " + p.Last : $"{s.Spec.Style}, {s.Spec.Width:0.0} wide, {s.Length:0.0} long")}"); if (s != null) atlas.RemoveSpan(s.Id); }
+
+            // --- lane 58: a rest too short for a coil goes into the bridge and comes back with it
+            { Posts(58, 10); var said = new List<string>(); bool all = true; foreach (var (what, blocks, ctrl) in new[] { ("three ropes", 11.0, true), ("a first cable", 11.0, false), ("a deck", 21.9, false) })
+              { var p = New(Coil("flax", blocks)); Coils(p, A(58)); Coils(p, B(58, 10), ctrl); double bag = Has(p).Values.Sum(), strung = SpanAt(A(58))?.Length ?? atlas.Ropes.FirstOrDefault(r => A(58).Equals(r.A.Cell) || A(58).Equals(r.B.Cell))?.Length ?? 0; bridges.OnAnchorDismantle(p.Player, At(A(58))); double back = Has(p).Values.Sum();
+                all &= bag == 0 && Math.Abs(strung - 10.8) < .06 && Math.Abs(back - blocks) < .05; said.Add(FormattableString.Invariant($"{what}: {blocks:0.0} blocks taken along, {bag:0.0} left in the bag, {strung:0.00} hang, {back:0.0} come back")); }
+              Check("the last bit of a coil is not lost", all, $"{string.Join("; ", said)}"); }
 
             // --- lane 31: what the post promises. A load that comes little by little up to a tenth less than that, it holds. With a quarter more it breaks
             Posts(31, 10); var p31 = New(Coil("reed", 24), Stack("game:plank-oak", 40)); var s31 = String(p31, 31, 10); Feed(p31, A(31), s31, "game:plank"); double says = Rigger.Limit(s31, SpanMeta.Unpack(s31.Note)); var on31 = Load(s31, says * .1);
