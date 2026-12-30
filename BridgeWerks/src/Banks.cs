@@ -13,6 +13,9 @@ namespace BridgeWerks
         const double Least = .9, Most = 4.2, Same = .01;
         const int Enough = 16;
 
+        /// <summary>Every place beside a post where the second one of its bank can stand, the nearest first.</summary>
+        public static readonly (int X, int Z)[] Round = Enumerable.Range(-4, 9).SelectMany(x => Enumerable.Range(-4, 9).Select(z => (X: x, Z: z))).Where(p => Apart((0, 0), p) is >= Least and <= Most).OrderBy(p => Apart((0, 0), p)).ThenBy(p => p.X).ThenBy(p => p.Z).ToArray();
+
         /// <summary>The second post of a bank: the nearest one beside the first that does not belong to the other end of the rope. Nothing when there is none.</summary>
         public static (int X, int Z)? Beside((int X, int Z) at, (int X, int Z)? other, Func<(int X, int Z), bool> post)
         {
