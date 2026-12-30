@@ -509,6 +509,7 @@ namespace BridgeWerks
                 var sp = Atlas.AddSpan(spanSpec, sess.EndAL, sess.EndAL, endB, endB, neededOne);
                 if (sp != null)
                 {
+                    TakenFrom(sp);      // from the first moment on, or a cable that is coiled up at once would be paid for twice
                     sp.Note = meta.Pack();
                     ConsumeMatchingCoils(by, slot, coil, neededOne, strands, spliced);
                     Sound("effect/ropestretch", worldB);
@@ -680,6 +681,7 @@ namespace BridgeWerks
             var emptyPlanks = new bool[stations];
             var sp = Atlas.AddSpan(spanSpec, aL, aR, bL, bR, spanLength, emptyPlanks, towers);
             if (sp == null) return;
+            TakenFrom(sp);              // from the first moment on, or a cable that is coiled up at once would be paid for twice
 
             var meta = new SpanMeta
             {
