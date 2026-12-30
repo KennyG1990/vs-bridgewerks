@@ -223,7 +223,7 @@ namespace BridgeRobot
 
         IEnumerable<double> All()
         {
-            foreach (var w in Ground(51)) yield return w; Blow("still"); yield return 1;
+            foreach (var w in Ground(53)) yield return w; Blow("still"); yield return 1;
             Recipes();
             int id = 900001; Somebody New(params ItemStack[] what) { var p = Person("robot" + id, id++); Fill(p, what); return p; }
 
@@ -278,6 +278,10 @@ namespace BridgeRobot
                 var who = New(Coil("flax", 50), Stack("game:plank-oak", 64)); var s = String(who, lane, 20); if (s != null) { Feed(who, A(lane), s, "game:plank"); if (kg > 0) Load(s, kg); } return s;
             }
             var s24 = Towers(24, 4, "game:log-placed-oak-ud", 800); var s25 = Towers(25, 12, "game:log-placed-oak-ud", 800); var s26 = Towers(26, 5, "game:log-placed-oak-ud", 0); var s27 = Towers(27, 10, "game:hay-normal-ud", 1500);
+            // --- lanes 51 and 52: two posts on each bank with one saddle between them, and towers of stone bricks that give way long before the ropes do
+            foreach (var q in new[] { A(51), B(51, 20) }) { for (int i = 1; i < 4; i++) for (int z = 0; z < 3; z++) Set("game:rock-granite", q.AddCopy(0, -i, z)); Set("bridgewerks:anchor-east", q); Set("bridgewerks:anchor-east", q.AddCopy(0, 0, 2)); for (int i = 0; i < 5; i++) Set("game:log-placed-oak-ud", q.AddCopy(0, i, 1)); Set("bridgewerks:saddle-east", q.AddCopy(0, 5, 1)); }
+            var p51 = New(Coil("flax", 50), Stack("game:plank-oak", 64)); Coils(p51, A(51)); Coils(p51, B(51, 20)); var s51 = SpanAt(A(51)); if (s51 != null) Feed(p51, A(51), s51, "game:plank");
+            var s52 = Towers(52, 10, "game:stonebricks-granite", 0);
 
             // --- lanes 28 to 30: nobody gets more out of a bridge than they put in
             { Posts(28, 10); var p = New(Coil("flax", 12)); String(p, 28, 10); var hung = atlas.Ropes.FirstOrDefault(r => r.A.Cell != null && r.A.Cell.Equals(A(28))); if (hung != null) { atlas.RemoveRope(hung.Id); p.Bar.First(x => x.Empty).Itemstack = Coil("flax", hung.Full); }
@@ -374,6 +378,11 @@ namespace BridgeRobot
             foreach (var p in new[] { A(26), B(26, 20) }) for (int i = 1; i <= 5; i++) Set("air", p.AddCopy(0, i, 0)); double before26 = s26.LeftPoints[s26.LeftPoints.Count / 2].Y; yield return 3;
             Check("without its towers a suspension bridge comes down to its own sag", s26.State != SpanState.Intact || before26 - s26.LeftPoints[s26.LeftPoints.Count / 2].Y > .8, $"its middle sank by {before26 - s26.LeftPoints[s26.LeftPoints.Count / 2].Y:0.00} after both towers were taken away, {s26.State}, {Bear(s26)}");
             Check("a tower of hay does not bear a tonne and a half", s27.State != SpanState.Intact || Bear(s27).Contains("gone") || sapi.World.BlockAccessor.GetBlock(A(27).AddCopy(0, 5, 0)).Id == 0, $"{s27.State}, {s27.Tension / 9.81:0} kg in the rope over ten blocks of hay, {100 * s27.Strain:0} % of the rope used, {Bear(s27)}");
+            bool Stand(ISpan b) => Rigger.Slung(b) == (true, true); string Use(ISpan b) => string.Join(", ", b.TowerUse.Select(u => FormattableString.Invariant($"{100 * u:0}"))) + " %";
+            Check("two cables on one saddle in the middle both stay on it", s51 != null && Stand(s51) && s51.TowerUse.All(u => u > 0), $"{(s51 == null ? "no bridge, told: " + p51.Last : $"{s51.Spec.Style}, {s51.Spec.Width:0.0} wide, {(Stand(s51) ? "both hold" : "one is off")}, towers used {Use(s51)}")}");
+            { double Bears52() => Rigger.Limit(s52, SpanMeta.Unpack(s52.Note)); bool stood = Stand(s52); double says52 = Bears52(), ropes = Rigger.Bears(Rigger.Look(s52), s52.MainSag); string use = Use(s52); var on = Load(s52, says52 * .1); for (int i = 0; i <= 80; i++) { on.Properties.Weight = (float)(says52 * (.1 + .01 * i)); yield return .1; } yield return 2;
+              bool held = Stand(s52); string near = Use(s52); on.Properties.Weight = (float)(says52 * 1.4); yield return 4; bool gave = !Stand(s52) || s52.State != SpanState.Intact; Unload(on); yield return 2; double after = s52.State == SpanState.Intact ? Bears52() : 0;
+              Check("the post counts a tower that is weaker than the ropes", stood && says52 > 50 && says52 < ropes * .9 && held && gave && after < says52, $"it says {says52:0} kg, the ropes alone would bear {ropes:0}; towers used {use}, with {says52 * .9:0} kg {near} and it {(held ? "holds" : "gave way")}, with {says52 * 1.4:0} kg it {(gave ? "gives way" : "still holds")}, after that the post says {after:0} kg"); }
 
             // --- everything that is taken down
             bridges.OnAnchorDismantle(p1.Player, At(A(1))); var back1 = Has(p1);
