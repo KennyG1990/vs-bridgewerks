@@ -143,20 +143,23 @@ namespace BridgeWerks
             else hint.Say("");
         }
 
-        (double Across, double Rise, BlockPos Post, string Says) outlook;
+        (double Across, double Rise, BlockPos Post, string Says, long At) outlook;
         /// <summary>What the bridge would bear with this rope and a deck of planks, before any rope is spent on it.</summary>
         string Outlook(Vec3d a, Vec3d b)
         {
             double across = Math.Round(Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Z - a.Z) * (b.Z - a.Z)) * 2) / 2, rise = Math.Round((b.Y - a.Y) * 2) / 2;
             if (preview.Breaks <= 0 || across < 2) return "";
             var post = capi.World.Player.CurrentBlockSelection?.Position is { } at && capi.World.BlockAccessor.GetBlock(at) is BlockAnchor ? at : null;
-            if (outlook.Says != null && outlook.Across == across && outlook.Rise == rise && Equals(outlook.Post, post)) return outlook.Says;
+            if (outlook.Says != null && outlook.Across == across && outlook.Rise == rise && Equals(outlook.Post, post) && capi.ElapsedMilliseconds - outlook.At < 500) return outlook.Says;
 
             // With a saddle over both banks it will be a suspension bridge, and that is as strong as its towers are tall. On the way over, the other tower is taken to be like this one.
             double main = 0, towerRise = 0; string says = "hint-outlook";
             var from = new BlockPos((int)Math.Floor(a.X), (int)Math.Floor(a.Y), (int)Math.Floor(a.Z), 0); var ba = capi.World.BlockAccessor;
-            // Each bank has one post or two. The bridge hangs on two only when both banks have them.
-            var (fromTwo, postTwo) = (BridgeSystem.SiblingOf(ba, from), post == null ? null : BridgeSystem.SiblingOf(ba, post)); bool pairs = fromTwo != null && (post == null || postTwo != null);
+            // A deck needs two posts on each bank. Where one is missing, that is what counts now.
+            var fromTwo = BridgeSystem.SecondPost(ba, from, post); var postTwo = post == null ? null : BridgeSystem.SecondPost(ba, post, from, p => !p.Equals(fromTwo));
+            bool fromPair = preview.Pair || fromTwo != null, postPair = post == null || postTwo != null, pairs = fromTwo != null && postPair;
+            if (!fromPair || !postPair) { outlook = (across, rise, post?.Copy(), Lang.Get("bridgewerks:" + (fromTwo == null && !postPair && BridgeSystem.OneBank(from, post) ? "same-bank" : postPair ? "second-post-there" : fromPair ? "second-post-here" : "second-post-both")), capi.ElapsedMilliseconds); return outlook.Says; }
+            double width = preview.Pair || fromTwo == null ? preview.Width : from.DistanceTo(fromTwo);
             // Over two posts both saddles count, and the lower one decides.
             if (TowerOver(from, pairs ? fromTwo : null) is { } here && (post == null ? here : TowerOver(post, pairs ? postTwo : null)) is { } there)
             {
@@ -164,16 +167,16 @@ namespace BridgeWerks
                 says = post == null ? "hint-outlook-towers" : "hint-outlook-main";
             }
             double length = Math.Sqrt(across * across + rise * rise) * (main > 0 ? 1.015 : 1.06) + .15;
-            double kg = Rigger.Bears(new Rigger.Hung(across, rise, length, 2, length * (18 * preview.Width / 1.4 + 2 * preview.KgPerBlock), preview.Breaks, preview.Stretch), main, towerRise);
+            double kg = Rigger.Bears(new Rigger.Hung(across, rise, length, 2, length * (18 * width / 1.4 + 2 * preview.KgPerBlock), preview.Breaks, preview.Stretch), main, towerRise);
             if (pairs && post != null && Rigger.Askew(from.ToVec3d(), fromTwo.ToVec3d(), post.ToVec3d(), postTwo.ToVec3d()) && Rigger.Askew(from.ToVec3d(), fromTwo.ToVec3d(), postTwo.ToVec3d(), post.ToVec3d())) says = "hint-outlook-askew";
-            outlook = (across, rise, post?.Copy(), kg < 10 ? Lang.Get("bridgewerks:hint-outlook-none") : Lang.Get("bridgewerks:" + says, AnchorEntity.Kilos(Math.Floor(kg / 10) * 10), AnchorEntity.Kilos(Math.Floor(Rigger.Moving(kg, main > 0) / 10) * 10)));
+            outlook = (across, rise, post?.Copy(), kg < 10 ? Lang.Get("bridgewerks:hint-outlook-none") : Lang.Get("bridgewerks:" + says, AnchorEntity.Kilos(Math.Floor(kg / 10) * 10), AnchorEntity.Kilos(Math.Floor(Rigger.Moving(kg, main > 0) / 10) * 10)), capi.ElapsedMilliseconds);
             return outlook.Says;
         }
 
         /// <summary>How high the saddle over a post holds the main cable over the knots of the deck. Where a bank has two posts, the lower one of their saddles. Nothing when one of them has none.</summary>
         double? TowerOver(BlockPos post, BlockPos beside)
         {
-            var ba = capi.World.BlockAccessor; double? One(BlockPos p) => BridgeSystem.SaddleOver(ba, p) is { } at && ba.GetBlock(at) is BlockSaddle s ? at.Y + s.CableSeatY - p.Y - BridgeSystem.CleatY : null;
+            var ba = capi.World.BlockAccessor; double? One(BlockPos p) => BridgeSystem.SaddleOver(ba, p) is { } at && ba.GetBlock(at) is BlockSaddle s ? at.Y + s.CableSeatY - p.Y - .78 : null;
             var first = One(post); return beside == null || first == null ? first : One(beside) is { } second ? Math.Min(first.Value, second) : null;
         }
 
@@ -273,7 +276,7 @@ namespace BridgeWerks
         {
             var bsel = capi.World.Player.CurrentBlockSelection ?? me.BlockSelection;
             if (bsel?.Position is { } bp && capi.World.BlockAccessor.GetBlock(bp) is BlockAnchor)
-                return atlas.TryFindAboard(bp, out var ship, out var cell) ? ship.LocalToWorld(new Vec3d(cell.X + 0.5, cell.Y + BridgeSystem.KnotY, cell.Z + 0.5)) : new Vec3d(bp.X + 0.5, bp.InternalY + BridgeSystem.KnotY, bp.Z + 0.5);
+                return atlas.TryFindAboard(bp, out var ship, out var cell) ? ship.LocalToWorld(new Vec3d(cell.X + 0.5, cell.Y + 0.78, cell.Z + 0.5)) : new Vec3d(bp.X + 0.5, bp.InternalY + 0.78, bp.Z + 0.5);
             return me.Pos.XYZ.AddCopy(0, 1.0, 0);
         }
 
