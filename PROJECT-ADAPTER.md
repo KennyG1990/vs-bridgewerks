@@ -14,7 +14,7 @@ Applies [Universal AI Task Workflow v4](https://github.com/KennyG1990/Dev/blob/m
   - No gameplay slash commands; diegetic piece-by-piece building by hand plus an anchor-feed option to slide planks out across long gaps.
   - Missing/broken planks come from intentional gaps, axe/combat damage, or overload snaps only (no silent seasonal decay/rot).
   - Real `IRope` backing cables so RopeWerks' knife (rope) and chisel + offhand hammer (chain) cut bridge cables natively; protect decked bridge cables from accidental `Ctrl+RMB` coil-up while allowing clean unoccupied dismantle.
-  - Atlas Core `ISpan` support is merged into `KennyG1990/vs-atlas-core` `main` (`0.3.0-rc.10+`).
+  - Atlas Core `ISpan` support is merged into `KennyG1990/vs-atlas-core` `main`. BridgeWerks needs `0.3.0-rc.11` or newer for `ISpan.MainSag`.
 
 ## 2. Records
 

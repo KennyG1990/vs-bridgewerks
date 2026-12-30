@@ -23,16 +23,19 @@ namespace BridgeWerks
 
         sealed class Track
         {
-            public readonly MeshSlot Wood = new();
+            /// <summary>The deck, one mesh for each page of the block atlas its materials are on.</summary>
+            public readonly Dictionary<int, MeshSlot> Deck = new();
             public readonly MeshSlot Rope = new();
             public readonly MeshSlot Metal = new();
             public readonly MeshSlot Glow = new();
             public Vec3d Origin = new();
             public Vec4f Light = new(1, 1, 1, 1);
-            public double LitAt = -9;
+            public double LitAt = -9, LookAt;
+            /// <summary>Within sight. One that is not is looked at twice a second, for every question about the shape of a bridge makes a new list of points.</summary>
+            public bool Near;
             public long Sig;
-            public bool HasAny => Wood.Mesh != null || Rope.Mesh != null || Metal.Mesh != null || Glow.Mesh != null;
-            public void Drop() { Wood.Drop(); Rope.Drop(); Metal.Drop(); Glow.Drop(); }
+            public bool HasAny => Deck.Values.Any(d => d.Mesh != null) || Rope.Mesh != null || Metal.Mesh != null || Glow.Mesh != null;
+            public void Drop() { foreach (var d in Deck.Values) d.Drop(); Rope.Drop(); Metal.Drop(); Glow.Drop(); }
         }
 
         ICoreClientAPI capi;
@@ -41,7 +44,8 @@ namespace BridgeWerks
         BridgeHint hint;
         readonly Dictionary<Guid, Track> tracks = new();
         readonly Dictionary<string, TextureAtlasPosition> skins = new();
-        readonly MeshData woodBuf = new(16384, 24576, false, true, true, true);
+        readonly Dictionary<int, MeshData> deckBufs = new();
+        MeshData DeckOn(int atlas) => deckBufs.TryGetValue(atlas, out var m) ? m : deckBufs[atlas] = new(8192, 12288, false, true, true, true);
         readonly MeshData ropeBuf = new(16384, 24576, false, true, true, true);
         readonly MeshData metalBuf = new(16384, 24576, false, true, true, true);
         readonly MeshData glowBuf = new(2048, 3072, false, true, true, true);
@@ -69,7 +73,7 @@ namespace BridgeWerks
             atlas = api.ObjectCache.TryGetValue("atlasphysics.api", out var raw) ? raw as IAtlasPhysicsApi : null;
             if (atlas == null) return;
             net = api.Network.GetChannel(BridgeSystem.ChannelName);
-            net.SetMessageHandler<BridgePreviewPacket>(p => { preview = p?.Active == true ? p : null; if (preview == null) previewTrack.Drop(); });
+            net.SetMessageHandler<BridgePreviewPacket>(p => { preview = p?.Active == true ? p : null; outlook = default; if (preview == null) previewTrack.Drop(); });
 
             foreach (var s in new[] { EnumRenderStage.Opaque, EnumRenderStage.ShadowFar, EnumRenderStage.ShadowNear })
                 api.Event.RegisterRenderer(this, s, "bridgewerks-spans");
@@ -85,14 +89,15 @@ namespace BridgeWerks
             if (capi?.World?.Player?.Entity is not { } me || atlas == null || hint == null) return;
             (aimedSpan, aimedSlat, aimedHasLantern) = (null, -1, false);
 
-            if (preview != null)
+            // With the rope in tow, but only while its owner has the coil or a post in hand. They may eat something on the way.
+            if (preview != null && capi.World.Player.InventoryManager.ActiveHotbarSlot?.Itemstack is { } inHand && (inHand.Collectible is ItemCoil || inHand.Block is BlockAnchor))
             {
                 var pA = new Vec3d(preview.Ax, preview.Ay, preview.Az);
                 var pB = PreviewTarget(me);
                 double chord = pA.DistanceTo(pB);
                 double needOne = Math.Round(chord * 1.06 + 0.15, 1);
                 double needTwin = Math.Round(needOne * 2.0, 1);
-                hint.Say(Lang.Get("bridgewerks:hint-preview", chord.ToString("0.#"), needOne.ToString("0.#"), needTwin.ToString("0.#")));
+                hint.Say(Lang.Get("bridgewerks:hint-preview", chord.ToString("0.#"), needOne.ToString("0.#"), needTwin.ToString("0.#")) + "\n" + Outlook(pA, pB));
                 return;
             }
 
@@ -112,7 +117,7 @@ namespace BridgeWerks
 
             foreach (var sp in atlas.Spans)
             {
-                if (sp.Spec.Style == SpanStyle.VBridge) continue;
+                if (sp.Spec.Style == SpanStyle.VBridge || !BridgeSystem.Ours(sp)) continue;
                 if (!sp.Nearest(eye, look, bestAway, out int slat, out _, out double away)) continue;
 
                 var meta = SpanMeta.Unpack(sp.Note);
@@ -136,6 +141,44 @@ namespace BridgeWerks
                 else if (holdsLantern || emptyHand) hint.Say(Lang.Get(aimedHasLantern ? "bridgewerks:hint-lantern-take" : "bridgewerks:hint-lantern-hang"));
             }
             else hint.Say("");
+        }
+
+        (double Across, double Rise, BlockPos Post, string Says, long At) outlook;
+        /// <summary>What the bridge would bear with this rope and a deck of planks, before any rope is spent on it.</summary>
+        string Outlook(Vec3d a, Vec3d b)
+        {
+            double across = Math.Round(Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Z - a.Z) * (b.Z - a.Z)) * 2) / 2, rise = Math.Round((b.Y - a.Y) * 2) / 2;
+            if (preview.Breaks <= 0 || across < 2) return "";
+            var post = capi.World.Player.CurrentBlockSelection?.Position is { } at && capi.World.BlockAccessor.GetBlock(at) is BlockAnchor ? at : null;
+            if (outlook.Says != null && outlook.Across == across && outlook.Rise == rise && Equals(outlook.Post, post) && capi.ElapsedMilliseconds - outlook.At < 500) return outlook.Says;
+
+            // With a saddle over both banks it will be a suspension bridge, and that is as strong as its towers are tall. On the way over, the other tower is taken to be like this one.
+            double main = 0, towerRise = 0; string says = "hint-outlook";
+            var from = new BlockPos((int)Math.Floor(a.X), (int)Math.Floor(a.Y), (int)Math.Floor(a.Z), 0); var ba = capi.World.BlockAccessor;
+            // A deck needs two posts on each bank. Where one is missing, that is what counts now.
+            var fromTwo = BridgeSystem.SecondPost(ba, from, post); var postTwo = post == null ? null : BridgeSystem.SecondPost(ba, post, from, p => !p.Equals(fromTwo));
+            bool fromPair = preview.Pair || fromTwo != null, postPair = post == null || postTwo != null, pairs = fromTwo != null && postPair;
+            if (!fromPair || !postPair) { outlook = (across, rise, post?.Copy(), Lang.Get("bridgewerks:" + (fromTwo == null && !postPair && BridgeSystem.OneBank(from, post) ? "same-bank" : postPair ? "second-post-there" : fromPair ? "second-post-here" : "second-post-both")), capi.ElapsedMilliseconds); return outlook.Says; }
+            if (pairs && post != null && BridgeSystem.WiderThanLong(post.dimension == 0 ? from.DistanceTo(post) : a.DistanceTo(b), from, fromTwo, post, postTwo)) { outlook = (across, rise, post.Copy(), Lang.Get("bridgewerks:wider-than-long"), capi.ElapsedMilliseconds); return outlook.Says; }
+            double width = preview.Pair || fromTwo == null ? preview.Width : from.DistanceTo(fromTwo);
+            // Over two posts both saddles count, and the lower one decides.
+            if (TowerOver(from, pairs ? fromTwo : null) is { } here && (post == null ? here : TowerOver(post, pairs ? postTwo : null)) is { } there)
+            {
+                (main, towerRise) = (Rigger.MainSag(across, here, there), post == null ? 0 : rise + there - here);
+                says = post == null ? "hint-outlook-towers" : "hint-outlook-main";
+            }
+            double length = Math.Sqrt(across * across + rise * rise) * (main > 0 ? 1.015 : 1.06) + .15;
+            double kg = Rigger.Bears(new Rigger.Hung(across, rise, length, 2, length * (18 * width / 1.4 + 2 * preview.KgPerBlock), preview.Breaks, preview.Stretch), main, towerRise);
+            if (pairs && post != null && Rigger.Askew(from.ToVec3d(), fromTwo.ToVec3d(), post.ToVec3d(), postTwo.ToVec3d()) && Rigger.Askew(from.ToVec3d(), fromTwo.ToVec3d(), postTwo.ToVec3d(), post.ToVec3d())) says = "hint-outlook-askew";
+            outlook = (across, rise, post?.Copy(), kg < 10 ? Lang.Get("bridgewerks:hint-outlook-none") : Lang.Get("bridgewerks:" + says, AnchorEntity.Kilos(Math.Floor(kg / 10) * 10), AnchorEntity.Kilos(Math.Floor(Rigger.Moving(kg, main > 0) / 10) * 10)), capi.ElapsedMilliseconds);
+            return outlook.Says;
+        }
+
+        /// <summary>How high the saddle over a post holds the main cable over the knots of the deck. Where a bank has two posts, the lower one of their saddles. Nothing when one of them has none.</summary>
+        double? TowerOver(BlockPos post, BlockPos beside)
+        {
+            var ba = capi.World.BlockAccessor; double? One(BlockPos p) => BridgeSystem.SaddleOver(ba, p) is { } at && ba.GetBlock(at) is BlockSaddle s ? at.Y + s.CableSeatY - p.Y - .78 : null;
+            var first = One(post); return beside == null || first == null ? first : One(beside) is { } second ? Math.Min(first.Value, second) : null;
         }
 
         void OnMouseDown(MouseEvent e)
@@ -184,18 +227,25 @@ namespace BridgeWerks
             }
 
             // 2. Protect bridge backing cables from accidental RopeWerks single-cable CoilUp: Ctrl+RMB on any span routes to clean bridge dismantle!
-            if (ctrl && stack == null)
+            // With something in the hand only at the knots, where RopeWerks would coil up a single cable. Nothing behind a block counts, and no bridge behind another rope.
+            bool ctrlKey = capi.Input.KeyboardKeyStateRaw[(int)GlKeys.ControlLeft] || capi.Input.KeyboardKeyStateRaw[(int)GlKeys.ControlRight] || capi.Input.KeyboardKeyState[(int)GlKeys.ControlLeft] || capi.Input.KeyboardKeyState[(int)GlKeys.ControlRight] || me.Controls.CtrlKey;
+            if (stack == null ? ctrl : ctrlKey && aimedSpan == null)
             {
                 var eye = me.Pos.XYZ.AddCopy(me.LocalEyePos.X, me.LocalEyePos.Y, me.LocalEyePos.Z);
                 var view = me.Pos.GetViewVector();
                 var look = new Vec3d(view.X, view.Y, view.Z);
-                double reach = Math.Min(BridgeSystem.Reach, capi.World.Player.WorldData.PickingRange);
+                double best = Math.Min(BridgeSystem.Reach, capi.World.Player.WorldData.PickingRange);
+                if (bsel is { Position: { } wall, HitPosition: { } h } && !atlas.TryFindAboard(wall, out _, out _)) best = Math.Min(best, new Vec3d(wall.X + h.X, wall.InternalY + h.Y, wall.Z + h.Z).DistanceTo(eye) + .35);
                 ISpan hitSpan = null;
-                double best = reach;
-                foreach (var sp in atlas.Spans)
+                if (stack == null) foreach (var sp in atlas.Spans) if (BridgeSystem.Ours(sp) && sp.Nearest(eye, look, best, out _, out _, out double away)) { best = away; hitSpan = sp; }
+                IRope hit = null; double hitAlong = 0, close = 1;
+                foreach (var rope in atlas.Ropes)
                 {
-                    if (sp.Nearest(eye, look, best, out _, out _, out double away)) { best = away; hitSpan = sp; }
+                    if (!rope.Nearest(eye, look, best, out double along, out double near, out double beside)) continue;
+                    double wide = Math.Max(rope.Spec.Thickness / 2 + .05, along < .35 || along > rope.Length - .35 ? .25 : 0) + near * .025;
+                    if (beside / wide < close) (close, hit, hitAlong) = (beside / wide, rope, along);
                 }
+                if (hit != null) hitSpan = stack == null || hitAlong < .6 || hitAlong > hit.Length - .6 ? atlas.Spans.FirstOrDefault(sp => BridgeSystem.Ours(sp) && (sp.LeftRopeId == hit.Id || sp.RightRopeId == hit.Id)) : null;
                 if (hitSpan != null)
                 {
                     e.Handled = true;
@@ -227,7 +277,7 @@ namespace BridgeWerks
         {
             var bsel = capi.World.Player.CurrentBlockSelection ?? me.BlockSelection;
             if (bsel?.Position is { } bp && capi.World.BlockAccessor.GetBlock(bp) is BlockAnchor)
-                return new Vec3d(bp.X + 0.5, bp.InternalY + 0.78, bp.Z + 0.5);
+                return atlas.TryFindAboard(bp, out var ship, out var cell) ? ship.LocalToWorld(new Vec3d(cell.X + 0.5, cell.Y + 0.78, cell.Z + 0.5)) : new Vec3d(bp.X + 0.5, bp.InternalY + 0.78, bp.Z + 0.5);
             return me.Pos.XYZ.AddCopy(0, 1.0, 0);
         }
 
@@ -273,18 +323,16 @@ namespace BridgeWerks
         void BuildSpanMesh(ISpan sp, IReadOnlyList<Vec3d> lPts, IReadOnlyList<Vec3d> rPts, Track t)
         {
             var meta = SpanMeta.Unpack(sp.Note);
-            var woodSkin = Skin(meta.DeckTexture);
             var ropeSkin = Skin(sp.Spec.Cable?.Texture ?? "ropewerks:rope/flax");
             var metalSkin = Skin(SpanMeta.PaintTexture(meta.Paint));
             var glowSkin = Skin("bridgewerks:block/metal/lampglow");
 
-            woodBuf.Clear();
+            foreach (var m in deckBufs.Values) m.Clear();
             ropeBuf.Clear();
             metalBuf.Clear();
             glowBuf.Clear();
 
             t.Origin = lPts[0].Clone();
-            t.Wood.AtlasTexId = woodSkin.atlasTextureId;
             t.Rope.AtlasTexId = ropeSkin.atlasTextureId;
             t.Metal.AtlasTexId = metalSkin.atlasTextureId;
             t.Glow.AtlasTexId = glowSkin.atlasTextureId;
@@ -293,18 +341,17 @@ namespace BridgeWerks
             bool isVBridge = sp.Spec.Style == SpanStyle.VBridge;
             bool isSuspension = sp.Spec.Style == SpanStyle.Suspension;
             bool isGrand = isSuspension && meta.Truss;
-            bool isLog = meta.DeckKind == "log";
-            bool isBamboo = meta.DeckKind == "bamboo";
-            bool isStone = meta.DeckKind == "stone";
-            bool isGrate = meta.DeckKind == "grate";
-            double slatThick = isStone ? 0.17 : (isLog ? 0.14 : (isGrate ? 0.11 : (isBamboo ? 0.08 : 0.095)));
 
-            // 1. Deck slats / masonry roadway / steel grate (woodBuf) + cable lashings (ropeBuf)
+            // 1. Deck slats / masonry roadway / steel grate (one buffer for each atlas page) + cable lashings (ropeBuf)
             if (!isVBridge && rPts.Count == lPts.Count)
             {
                 for (int i = 0; i < n; i++)
                 {
-                    if (!sp.Planks[i]) continue;
+                    if (meta.LotAt(i, sp.Planks) is not { } lot) continue;
+                    var woodSkin = Skin(lot.Texture);
+                    bool isLog = lot.Kind == "log", isBamboo = lot.Kind == "bamboo", isStone = lot.Kind == "stone", isGrate = lot.Kind == "grate";
+                    double slatThick = isStone ? 0.17 : (isLog ? 0.14 : (isGrate ? 0.11 : (isBamboo ? 0.08 : 0.095)));
+                    var woodBuf = DeckOn(woodSkin.atlasTextureId);
                     int boardsPerStation = (isStone || isGrate || isLog) ? 2 : 3;
                     for (int b = 0; b < boardsPerStation; b++)
                     {
@@ -486,30 +533,34 @@ namespace BridgeWerks
                 var tBL = new Vec3d(tw[6], tw[7], tw[8]) - t.Origin;
                 var tBR = new Vec3d(tw[9], tw[10], tw[11]) - t.Origin;
 
-                double deckMidY = ((lPts[0].Y + lPts[n].Y) * 0.5) - t.Origin.Y;
-                double towerTopY = (tAL.Y + tBL.Y) * 0.5;
-                double hTower = Math.Max(1.0, towerTopY - deckMidY);
-
-                // Authentic Golden Gate sweeping catenary: dips dramatically from tower saddles down to ~1.35m above midspan!
-                double overSag = isGrand || hTower >= 5.0
-                    ? GameMath.Clamp(hTower - 1.35, 0.5, Math.Max(0.8, hTower - 1.15))
-                    : GameMath.Clamp(hTower * 0.58, 0.35, Math.Max(0.4, hTower - 0.55));
+                // The cable that is drawn is the one that is calculated. Between low towers it comes down to the deck, and there it runs past it on the outside.
+                double overSag = sp.MainSag;
 
                 double mainRad = isGrand
                     ? Math.Max(0.115, (sp.Spec.Cable?.Thickness ?? 0.08) * 1.50)
                     : Math.Max(0.068, (sp.Spec.Cable?.Thickness ?? 0.08) * 0.92);
                 double hangRad = isGrand ? Math.Max(0.036, mainRad * 0.34) : Math.Max(0.032, mainRad * 0.50);
 
-                Vec3d Over(Vec3d a, Vec3d b, double s) =>
-                    Lerp(a, b, s) - new Vec3d(0, 4.0 * s * (1.0 - s) * overSag, 0);
+                Vec3d Over(Vec3d a, Vec3d b, double s, Vec3d edge, Vec3d other)
+                {
+                    var p = Lerp(a, b, s) - new Vec3d(0, 4.0 * s * (1.0 - s) * overSag, 0); double beside = GameMath.Clamp((0.7 - (p.Y - edge.Y + t.Origin.Y)) / 0.7, 0, 1) * (mainRad + 0.12);
+                    var away = edge - other; away.Y = 0; double far = away.Length(); return beside <= 0 || far < 1e-4 ? p : p + away * (beside / far);
+                }
+                // One saddle for two cables: a beam across it holds them over the edges of the deck.
+                foreach (var (l, r) in new[] { (tAL, tAR), (tBL, tBR) })
+                {
+                    bool Saddle(Vec3d p) => capi.World.BlockAccessor.GetBlock(new BlockPos((int)Math.Floor(p.X + t.Origin.X), (int)Math.Floor(p.Y + t.Origin.Y), (int)Math.Floor(p.Z + t.Origin.Z), 0)) is BlockSaddle;
+                    if (!Saddle((l + r) * 0.5) || Saddle(l) && Saddle(r)) continue; var beam = isGrand ? metalSkin : Skin("game:block/wood/planks/oak1"); var past = r - l; past *= 0.12 / Math.Max(0.1, past.Length()); var under = new Vec3d(0, -mainRad - 0.06, 0);
+                    AddTubeSegment(isGrand ? metalBuf : DeckOn(beam.atlasTextureId), l - past + under, r + past + under, 0.09, beam);
+                }
 
                 // Main span sweeping catenary cables + vertical suspenders + painted steel cable-band clamps!
                 int clampStep = n > 28 ? 2 : 1;
                 for (int i = 0; i < n; i++)
                 {
                     double s0 = (double)i / n, s1 = (double)(i + 1) / n;
-                    var oL0 = Over(tAL, tBL, s0); var oL1 = Over(tAL, tBL, s1);
-                    var oR0 = Over(tAR, tBR, s0); var oR1 = Over(tAR, tBR, s1);
+                    var oL0 = Over(tAL, tBL, s0, lPts[i], rPts[i]); var oL1 = Over(tAL, tBL, s1, lPts[i + 1], rPts[i + 1]);
+                    var oR0 = Over(tAR, tBR, s0, rPts[i], lPts[i]); var oR1 = Over(tAR, tBR, s1, rPts[i + 1], lPts[i + 1]);
                     AddTubeSegment(ropeBuf, oL0, oL1, mainRad, ropeSkin);
                     AddTubeSegment(ropeBuf, oR0, oR1, mainRad, ropeSkin);
 
@@ -523,7 +574,7 @@ namespace BridgeWerks
                         // Painted riveted steel cable-band clamps wrapping the sweeping main cable at every suspender joint
                         if (isGrand)
                         {
-                            var dirL = (oL1 - Over(tAL, tBL, Math.Max(0, (double)(i - 1) / n)));
+                            var dirL = (oL1 - Over(tAL, tBL, Math.Max(0, (double)(i - 1) / n), lPts[i - 1], rPts[i - 1]));
                             if (dirL.Length() > 1e-4) dirL.Normalize(); else dirL = new Vec3d(0, 0, 1);
                             AddCollar(metalBuf, oL0, dirL, mainRad * 1.55, 0.26, metalSkin);
                             AddCollar(metalBuf, oR0, dirL, mainRad * 1.55, 0.26, metalSkin);
@@ -575,7 +626,11 @@ namespace BridgeWerks
                 }
             }
 
-            Upload(t.Wood, woodBuf);
+            foreach (var (page, m) in deckBufs)
+            {
+                if (!t.Deck.TryGetValue(page, out var slot)) { if (m.VerticesCount == 0) continue; t.Deck[page] = slot = new MeshSlot { AtlasTexId = page }; }
+                Upload(slot, m);
+            }
             Upload(t.Rope, ropeBuf);
             Upload(t.Metal, metalBuf);
             Upload(t.Glow, glowBuf);
@@ -690,7 +745,6 @@ namespace BridgeWerks
                 AddTubeSegment(ropeBuf, c0 - side, c1 - side, 0.040, skin);
                 AddTubeSegment(ropeBuf, c0 + side, c1 + side, 0.040, skin);
             }
-            previewTrack.Wood.Drop();
             previewTrack.Metal.Drop();
             previewTrack.Glow.Drop();
             Upload(previewTrack.Rope, ropeBuf);
@@ -779,14 +833,18 @@ namespace BridgeWerks
             }
 
             var draw = new List<Track>();
-            foreach (var sp in spans)
+            // The shadows come first in every picture. They take the bridges as they were in the one before.
+            if (shadow) { foreach (var sp in spans) if (tracks.TryGetValue(sp.Id, out var t) && t.Near && t.HasAny) draw.Add(t); }
+            else foreach (var sp in spans)
             {
+                if (!tracks.TryGetValue(sp.Id, out var t)) tracks[sp.Id] = t = new Track();
+                if (!t.Near && now < t.LookAt) continue;
                 var lPts = sp.LeftPoints;
                 if (lPts.Count < 2) continue;
+                t.Near = lPts[lPts.Count / 2].SquareDistanceTo(cam.X, cam.Y, cam.Z) <= (double)RenderRange * RenderRange; t.LookAt = now + 0.5;
+                if (!t.Near) continue;
                 var rPts = sp.RightPoints;
-                if (lPts[lPts.Count / 2].SquareDistanceTo(cam.X, cam.Y, cam.Z) > RenderRange * RenderRange) continue;
 
-                if (!tracks.TryGetValue(sp.Id, out var t)) tracks[sp.Id] = t = new Track();
                 long sig = ComputeSignature(sp, lPts, rPts);
                 if (sig != t.Sig || !t.HasAny)
                 {
@@ -795,7 +853,7 @@ namespace BridgeWerks
                 }
                 if (t.HasAny)
                 {
-                    if (!shadow && now - t.LitAt > 0.6)
+                    if (now - t.LitAt > 0.6)
                     {
                         t.LitAt = now;
                         var mid = lPts[lPts.Count / 2];
@@ -860,7 +918,7 @@ namespace BridgeWerks
             {
                 Mat4f.Identity(model);
                 Mat4f.Translate(model, model, (float)(t.Origin.X - cam.X), (float)(t.Origin.Y - cam.Y), (float)(t.Origin.Z - cam.Z));
-                DrawSlot(t.Wood, t.Light, t.Origin, false);
+                foreach (var d in t.Deck.Values) DrawSlot(d, t.Light, t.Origin, false);
                 DrawSlot(t.Rope, t.Light, t.Origin, false);
                 DrawSlot(t.Metal, t.Light, t.Origin, false);
                 DrawSlot(t.Glow, t.Light, t.Origin, true);

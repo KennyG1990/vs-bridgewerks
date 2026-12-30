@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using Vintagestory.API.Common;
 
@@ -31,6 +32,84 @@ namespace BridgeWerks
         public string LanternAttrs { get; set; }
         /// <summary>Exact item count consumed per lashed deck section (for accurate recovery on pry/dismantle).</summary>
         public int ItemsPerSlat { get; set; } = 2;
+        /// <summary>The cables were strung with rope whose ends were spliced.</summary>
+        public bool Spliced { get; set; }
+        /// <summary>Everything the deck is made of, and for each bay one letter: 'a' for the first of them, 'b' for the second, '-' for a hole. Bridges from before have neither and are of one kind.</summary>
+        public List<DeckLot> Lots { get; set; }
+        public string Bays { get; set; }
+
+        /// <summary>What lies in a bay, or nothing.</summary>
+        public DeckLot LotAt(int bay, bool[] planks)
+        {
+            if (planks == null || bay < 0 || bay >= planks.Length || !planks[bay]) return null;
+            if (Lots is not { Count: > 0 } || string.IsNullOrEmpty(Bays)) return new DeckLot { Kind = DeckKind, Texture = DeckTexture, Item = DeckItemCode, Per = ItemsPerSlat };
+            int k = bay < Bays.Length ? Bays[bay] - 'a' : -1;
+            return k >= 0 && k < Lots.Count ? Lots[k] : null;
+        }
+
+        /// <summary>Which bays were laid by somebody.</summary>
+        public bool[] Laid() => Bays.Select(c => c != '-').ToArray();
+
+        /// <summary>Writes down every bay of a bridge from before, which only knows one kind of deck. It weighs what the span says.</summary>
+        public void Know(bool[] planks, double kgPerBlock)
+        {
+            if (Lots is { Count: > 0 } && !string.IsNullOrEmpty(Bays)) return;
+            Lots = new List<DeckLot> { new() { Kind = DeckKind, Texture = DeckTexture, Item = DeckItemCode, Per = ItemsPerSlat, Kg = kgPerBlock } };
+            Bays = string.Concat(planks.Select(p => p ? 'a' : '-'));
+        }
+
+        public void Lay(int bay, DeckLot lot)
+        {
+            int k = Lots.FindIndex(l => l.Item == lot.Item && l.Per == lot.Per);
+            if (k < 0)
+            {
+                // Something new: in the place of a kind that no bay is made of any more, or behind the others.
+                for (k = 0; k < Lots.Count && Bays.Contains((char)('a' + k)); k++) { }
+                if (k < Lots.Count) Lots[k] = lot; else Lots.Add(lot);
+            }
+            Write(bay, (char)('a' + k));
+        }
+
+        public void Lift(int bay) => Write(bay, '-');
+        void Write(int bay, char what) { var row = Bays.ToCharArray(); row[bay] = what; Bays = new string(row); }
+
+        /// <summary>What a block of the laid deck weighs on average. The physics knows one weight for all bays, so the whole deck weighs what it should.</summary>
+        public double MeanKg(bool[] planks)
+        {
+            double sum = 0; int n = 0;
+            for (int i = 0; i < planks.Length; i++) if (LotAt(i, planks) is { } lot) { sum += lot.Kg; n++; }
+            return n == 0 ? 0 : sum / n;
+        }
+
+        /// <summary>The kinds of lanterns that hang here, each as its code and its material, lining and glass, and for each of <see cref="Lanterns"/> which of them it is. Bridges from before have one kind.</summary>
+        public List<string> LampKinds { get; set; }
+        public List<int> LampKind { get; set; }
+
+        public void HangLamp(int bay, string code, string attrs)
+        {
+            Lanterns ??= new List<int>(); Lamps();
+            string kind = code + "\n" + attrs; int k = LampKinds.IndexOf(kind); if (k < 0) { k = LampKinds.Count; LampKinds.Add(kind); }
+            int at = Lanterns.FindIndex(b => b > bay); if (at < 0) at = Lanterns.Count;
+            Lanterns.Insert(at, bay); LampKind.Insert(at, k);
+            (LanternItemCode, LanternAttrs) = (code, attrs);
+        }
+
+        /// <summary>Takes the lantern of a bay down and says which it was. Nothing if none hangs there.</summary>
+        public (string Code, string Attrs)? TakeLamp(int bay)
+        {
+            int at = Lanterns?.IndexOf(bay) ?? -1; if (at < 0) return null;
+            Lamps(); var kind = LampKinds[LampKind[at]].Split('\n');
+            Lanterns.RemoveAt(at); LampKind.RemoveAt(at);
+            if (Lanterns.Count == 0) (Lanterns, LampKinds, LampKind) = (null, null, null);
+            return (kind[0], kind[1]);
+        }
+
+        void Lamps()
+        {
+            if (LampKinds != null && LampKind?.Count == Lanterns.Count) return;
+            LampKinds = new List<string>(); LampKind = Lanterns.Select(_ => 0).ToList();
+            if (Lanterns.Count > 0) LampKinds.Add(LanternItemCode + "\n" + LanternAttrs);
+        }
 
         static readonly JsonSerializerOptions JsonOpts = new()
         {
@@ -54,6 +133,16 @@ namespace BridgeWerks
             "timber" => "game:block/wood/debarked/oak",
             _ => "bridgewerks:block/metal/gunmetal"
         };
+    }
+
+    /// <summary>One thing decks are laid with: how it looks, which item it is, how many of them lie in a bay, and what a block of it weighs at the width of this bridge.</summary>
+    public sealed class DeckLot
+    {
+        public string Kind { get; set; }
+        public string Texture { get; set; }
+        public string Item { get; set; }
+        public int Per { get; set; } = 1;
+        public double Kg { get; set; }
     }
 
     public readonly struct DeckMaterial

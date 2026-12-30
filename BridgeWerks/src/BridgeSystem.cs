@@ -37,6 +37,12 @@ namespace BridgeWerks
         [ProtoMember(6)] public double CoilLength;
         [ProtoMember(7)] public string Texture;
         [ProtoMember(8)] public bool HasSecondCablePending;
+        /// <summary>What one cable bears made fast at both ends, how much it gives by then, and what a block of it weighs.</summary>
+        [ProtoMember(9)] public double Breaks;
+        [ProtoMember(10)] public double Stretch;
+        [ProtoMember(11)] public double KgPerBlock;
+        /// <summary>The bank it was begun at has both of its posts. Aboard a ship the client cannot look for itself.</summary>
+        [ProtoMember(12)] public bool Pair;
     }
 
     /// <summary>Server & shared BridgeWerks controller: diegetic coil stringing (with multi-coil auto-splicing), grand suspension towers & backstays, piece-by-piece + anchor-feed decking, deck lanterns, tuning, repair, audio, and safe dismantle.</summary>
@@ -63,22 +69,15 @@ namespace BridgeWerks
             public Vec3d WorldA;
             public double CoilLength;
             public string Texture;
+            public RopeSpec Cable;
+            /// <summary>The saddles over the first bank. A long bridge arrives where that bank is not loaded any more.</summary>
+            public readonly Dictionary<BlockPos, (Vec3d At, bool Grand, string Paint)> Saddles = new();
         }
 
-        sealed class PendingFirstCable
-        {
-            public BlockPos AnchorA, AnchorB;
-            public RopeEnd EndAL, EndAR, EndBL, EndBR;
-            public RopeSpec Spec;
-            public string CoilCode;
-            public int Strands;
-            public double Length;
-            public double Width;
-            public Guid PreviewRopeId;
-        }
+        /// <summary>Written on a rope that is the first cable of a bridge. The rope itself remembers it, so it is still known after a restart, and forgotten when somebody coils the rope up.</summary>
+        const string FirstCable = "bridgewerks:first";
 
         readonly Dictionary<string, StringingSession> activeStringing = new();
-        readonly List<PendingFirstCable> pendingFirstCables = new();
         readonly Dictionary<Guid, long> lastCreakMs = new();
 
         public override double ExecuteOrder() => 0.6;
@@ -123,14 +122,14 @@ namespace BridgeWerks
                 Atlas.SpanEndCameOff -= OnSpanEndCameOff;
             }
             activeStringing.Clear();
-            pendingFirstCables.Clear();
+            watched.Clear();
             base.Dispose();
         }
 
         // ------------------------------------------------------------ Helpers
 
-        void Sound(string name, Vec3d at, float range = 20, float pitch = 1f) =>
-            sapi.World.PlaySoundAt(new AssetLocation("game:sounds/" + name), at.X, at.Y, at.Z, null, pitch, range);
+        void Sound(string name, Vec3d at, float range = 20, float pitch = 1f, float volume = 1f) =>
+            sapi.World.PlaySoundAt(new AssetLocation("game:sounds/" + name), at.X, at.Y, at.Z, null, pitch, range, volume);
 
         static void Tell(IServerPlayer p, string key, params object[] args) =>
             p.SendMessage(GlobalConstants.InfoLogChatGroup, Lang.GetL(p.LanguageCode ?? "en", "bridgewerks:" + key, args), EnumChatType.Notification);
@@ -153,25 +152,31 @@ namespace BridgeWerks
             return RopeEnd.ToWorld(new Vec3d(pos.X + off.X, pos.InternalY + off.Y, pos.Z + off.Z), pos.Copy());
         }
 
-        /// <summary>Finds a nearby sibling anchor post/eyebolt (1-4 blocks away) for custom bridge widths up to 4.0 blocks wide.</summary>
-        BlockPos FindSiblingAnchor(BlockPos pos)
+        /// <summary>How far apart the two posts of a bank stand. Closer together nobody gets through between them.</summary>
+        const double LeastApart = 2, MostApart = 4.2;
+
+        /// <summary>The second post of a bank: the nearest one 2 to 4 blocks beside the first at the same height. Seen from a post on the other bank it stands beside this one and not behind it. A post of somebody who does not let this player build there is none.</summary>
+        BlockPos SecondPost(IServerPlayer by, BlockPos pos, BlockPos over = null, BlockPos not = null) => SecondPost(sapi.World.BlockAccessor, pos, over, p => !p.Equals(not) && (p.dimension != 0 || sapi.World.Claims.TestAccess(by, p, EnumBlockAccessFlags.BuildOrBreak) == EnumWorldAccessResponse.Granted));
+
+        /// <summary>Two posts with no third one beside either of them, as close as the two of one bank.</summary>
+        internal static bool OneBank(BlockPos a, BlockPos b) => a.dimension == b.dimension && a.Y == b.Y && a.HorDistanceSqTo(b.X, b.Z) <= MostApart * MostApart;
+
+        /// <summary>A deck is at least as long as it is wide. So of four posts close together the short sides are the banks, and no rope runs along one of them.</summary>
+        internal static bool WiderThanLong(double away, BlockPos a, BlockPos a2, BlockPos b, BlockPos b2) => away < Math.Max(a.DistanceTo(a2), b.DistanceTo(b2)) - .01;
+
+        internal static BlockPos SecondPost(IBlockAccessor ba, BlockPos pos, BlockPos over = null, System.Func<BlockPos, bool> may = null)
         {
-            var ba = sapi.World.BlockAccessor;
-            BlockPos best = null;
-            double bestDist = double.MaxValue;
-            var probe = new BlockPos(pos.dimension);
+            // From a ship to land the numbers say nothing about the way, and neither do they from one ship to another: each lies at a place of its own, far from the next.
+            if (over != null && (over.dimension != pos.dimension || pos.dimension != 0 && over.HorDistanceSqTo(pos.X, pos.Z) > 1e6)) over = null;
+            int ox = over == null ? 0 : over.X - pos.X, oz = over == null ? 0 : over.Z - pos.Z;
+            BlockPos best = null; double bestDist = double.MaxValue; var probe = new BlockPos(pos.dimension);
             for (int dx = -4; dx <= 4; dx++)
                 for (int dz = -4; dz <= 4; dz++)
                 {
-                    if (dx == 0 && dz == 0) continue;
                     double d = Math.Sqrt(dx * dx + dz * dz);
-                    if (d < 0.9 || d > 4.2) continue;
+                    if (d < LeastApart - .01 || d > MostApart || d >= bestDist || Math.Abs(dx * ox + dz * oz) > Math.Abs(dx * oz - dz * ox)) continue;
                     probe.Set(pos.X + dx, pos.Y, pos.Z + dz);
-                    if (ba.GetBlock(probe) is BlockAnchor && d < bestDist)
-                    {
-                        bestDist = d;
-                        best = probe.Copy();
-                    }
+                    if (!probe.Equals(over) && ba.GetBlock(probe) is BlockAnchor && may?.Invoke(probe) != false) (bestDist, best) = (d, probe.Copy());
                 }
             return best;
         }
@@ -182,43 +187,29 @@ namespace BridgeWerks
             saddleWorld = null;
             isGrand = false;
             paint = null;
-            if (anchorPos == null) return false;
-            var ba = sapi.World.BlockAccessor;
-            var probe = new BlockPos(anchorPos.dimension);
-            int maxY = Math.Min(ba.MapSizeY - 2, anchorPos.Y + MaxTowerScanHeight);
+            if (SaddleOver(sapi.World.BlockAccessor, anchorPos) is not { } at || sapi.World.BlockAccessor.GetBlock(at) is not BlockSaddle sad) return false;
+            saddleWorld = WorldOf(AnchorEnd(at, new Vec3d(0.5, sad.CableSeatY, 0.5)));
+            isGrand = sad.IsGrand;
+            paint = sad.Paint;
+            return saddleWorld != null;
+        }
 
-            // Pass 1: exact vertical column directly above anchor (highest saddle wins if multiple)
-            for (int y = maxY; y >= anchorPos.Y + 2; y--)
-            {
-                probe.Set(anchorPos.X, y, anchorPos.Z);
-                if (ba.GetBlock(probe) is BlockSaddle sad)
-                {
-                    saddleWorld = WorldOf(AnchorEnd(probe, new Vec3d(0.5, sad.CableSeatY, 0.5)));
-                    isGrand = sad.IsGrand;
-                    paint = sad.Paint;
-                    return saddleWorld != null;
-                }
-            }
-
-            // Pass 2: +-1 lateral tower leg offset (lets tower legs sit cleanly outside a 4-block roadway!)
-            int[] offs = { -1, 0, 1 };
-            for (int y = maxY; y >= anchorPos.Y + 2; y--)
-            {
-                foreach (int dx in offs)
-                    foreach (int dz in offs)
-                    {
-                        if (dx == 0 && dz == 0) continue;
-                        probe.Set(anchorPos.X + dx, y, anchorPos.Z + dz);
-                        if (ba.GetBlock(probe) is BlockSaddle sad)
+        /// <summary>The highest saddle 2 to 64 blocks above a post, in its own column first and then one block beside it.</summary>
+        internal static BlockPos SaddleOver(IBlockAccessor ba, BlockPos post)
+        {
+            if (post == null) return null;
+            var probe = new BlockPos(post.dimension);
+            int top = Math.Min(ba.MapSizeY - 2, post.Y + MaxTowerScanHeight);
+            for (int beside = 0; beside < 2; beside++)
+                for (int y = top; y >= post.Y + 2; y--)
+                    for (int dx = -beside; dx <= beside; dx++)
+                        for (int dz = -beside; dz <= beside; dz++)
                         {
-                            saddleWorld = WorldOf(AnchorEnd(probe, new Vec3d(0.5, sad.CableSeatY, 0.5)));
-                            isGrand = sad.IsGrand;
-                            paint = sad.Paint;
-                            return saddleWorld != null;
+                            if (beside == 1 && dx == 0 && dz == 0) continue;
+                            probe.Set(post.X + dx, y, post.Z + dz);
+                            if (ba.GetBlock(probe) is BlockSaddle) return probe;
                         }
-                    }
-            }
-            return false;
+            return null;
         }
 
         /// <summary>Finds the paint theme of nearby bridge tower pillars if a classic wooden saddle was placed on painted steel towers.</summary>
@@ -300,14 +291,14 @@ namespace BridgeWerks
 
         // ------------------------------------------------------------ Multi-Coil Inventory Auto-Splicing
 
-        IEnumerable<ItemSlot> MatchingFreeCoilSlots(IServerPlayer by, ItemSlot activeSlot, string coilCode, int strands)
+        IEnumerable<ItemSlot> MatchingFreeCoilSlots(IServerPlayer by, ItemSlot activeSlot, string coilCode, int strands, bool spliced)
         {
             var yielded = new HashSet<ItemSlot>();
             bool Matches(ItemSlot s)
             {
                 if (s?.Itemstack?.Collectible is not ItemCoil c || c.Ladder) return false;
                 if (ItemCoil.RopeOf(s.Itemstack) != null) return false;
-                return c.Code.ToString() == coilCode && ItemCoil.StrandsOf(s.Itemstack) == strands;
+                return c.Code.ToString() == coilCode && ItemCoil.StrandsOf(s.Itemstack) == strands && ItemCoil.IsSpliced(s.Itemstack) == spliced;
             }
 
             if (activeSlot != null && Matches(activeSlot) && yielded.Add(activeSlot))
@@ -327,20 +318,20 @@ namespace BridgeWerks
             }
         }
 
-        double TotalMatchingCoilLength(IServerPlayer by, ItemSlot activeSlot, string coilCode, int strands)
+        double TotalMatchingCoilLength(IServerPlayer by, ItemSlot activeSlot, string coilCode, int strands, bool spliced)
         {
             double sum = 0;
-            foreach (var s in MatchingFreeCoilSlots(by, activeSlot, coilCode, strands))
+            foreach (var s in MatchingFreeCoilSlots(by, activeSlot, coilCode, strands, spliced))
                 sum += ItemCoil.LengthOf(s.Itemstack);
             return sum;
         }
 
-        void ConsumeMatchingCoils(IServerPlayer by, ItemSlot activeSlot, ItemCoil coil, double usedLen, int strands)
+        void ConsumeMatchingCoils(IServerPlayer by, ItemSlot activeSlot, ItemCoil coil, double usedLen, int strands, bool spliced)
         {
             if (by.WorldData.CurrentGameMode == EnumGameMode.Creative) return;
             double remainingToTake = usedLen;
             string code = coil.Code.ToString();
-            foreach (var s in MatchingFreeCoilSlots(by, activeSlot, code, strands).ToList())
+            foreach (var s in MatchingFreeCoilSlots(by, activeSlot, code, strands, spliced).ToList())
             {
                 if (remainingToTake < 0.05) break;
                 double have = ItemCoil.LengthOf(s.Itemstack);
@@ -352,27 +343,97 @@ namespace BridgeWerks
                 else
                 {
                     double rem = Math.Round(have - remainingToTake, 1);
-                    s.Itemstack = rem >= 0.5 ? coil.Roll(rem, strands) : null;
+                    s.Itemstack = rem >= 0.5 ? coil.Roll(rem, strands, spliced) : null;
                     remainingToTake = 0;
                 }
                 s.MarkDirty();
             }
         }
 
+        bool Loaded(BlockPos at) => sapi.World.BlockAccessor.GetChunkAtBlockPos(at) != null;
+
+        /// <summary>Whether the post is still there that a rope was begun at. A place that is not loaded says nothing about that.</summary>
+        bool StillTied(StringingSession s) => WorldOf(s.EndAL) != null
+            && (!Loaded(s.AnchorA) || sapi.World.BlockAccessor.GetBlock(s.AnchorA) is BlockAnchor);
+
+        /// <summary>The second post of the bank a rope was begun at. It can come and go while the rope is in tow, so it is looked up again when the rope arrives.</summary>
+        void PairUp(IServerPlayer by, StringingSession s, BlockPos far = null)
+        {
+            // On the other side of a long gap that bank may not be loaded any more. Then what stood there last still counts.
+            if (Loaded(s.AnchorA) && (s.PairedA == null || Loaded(s.PairedA))) s.PairedA = SecondPost(by, s.AnchorA, far);
+            foreach (var post in new[] { s.AnchorA, s.PairedA })
+                if (post != null && Loaded(post)) { if (TryFindOverheadSaddle(post, out var over, out bool grand, out string paint)) s.Saddles[post.Copy()] = (over, grand, paint); else s.Saddles.Remove(post); }
+            s.EndAR = s.PairedA == null ? s.EndAL : AnchorEnd(s.PairedA);
+            s.Width = s.PairedA != null && WorldOf(s.EndAL) is { } l && WorldOf(s.EndAR) is { } r ? GameMath.Clamp(l.DistanceTo(r), 0.9, 4.0) : 0.42;
+        }
+
         void SendPreview(IServerPlayer p, StringingSession sess)
         {
             if (serverNet == null || p == null) return;
             if (sess == null) { serverNet.SendPacket(new BridgePreviewPacket { Active = false }, p); return; }
-            bool hasPending = pendingFirstCables.Any(pc => pc.AnchorA.Equals(sess.AnchorA) || pc.AnchorB.Equals(sess.AnchorA));
+            bool hasPending = FirstCableAt(sess.AnchorA) != null;
+            sess.WorldA = WorldOf(sess.EndAL) ?? sess.WorldA;       // aboard a ship it has moved
             serverNet.SendPacket(new BridgePreviewPacket
             {
                 Active = true,
                 Ax = sess.WorldA.X, Ay = sess.WorldA.Y, Az = sess.WorldA.Z,
-                Width = sess.Width,
+                Width = sess.Width, Pair = sess.PairedA != null,
                 CoilLength = sess.CoilLength,
                 Texture = sess.Texture,
-                HasSecondCablePending = hasPending
+                HasSecondCablePending = hasPending,
+                Breaks = sess.Cable.Breaks, Stretch = sess.Cable.Stretch, KgPerBlock = sess.Cable.KgPerBlock
             }, p);
+        }
+
+        // ------------------------------------------------------------ The rope of a bridge
+
+        static bool TiedTo(RopeEnd e, BlockPos pos, IAtlasPhysicsApi atlas) => e?.Cell != null &&
+            (e.Tie == RopeTie.World && e.Cell.Equals(pos) || e.Tie == RopeTie.Body && atlas.TryFindAboard(pos, out var b, out var c) && e.BodyId == b.Id && e.Cell.Equals(c));
+
+        /// <summary>The first cable of a bridge that waits for its second one, at this post.</summary>
+        IRope FirstCableAt(BlockPos post) => Atlas.Ropes.FirstOrDefault(r => HookOps.HasToken(r.Note, FirstCable) && (TiedTo(r.A, post, Atlas) || TiedTo(r.B, post, Atlas)));
+
+        /// <summary>The first cable between two banks with one or two posts each. It does not matter which of the posts the second one is strung over.</summary>
+        IRope FirstCableBetween(BlockPos a, BlockPos a2, BlockPos b, BlockPos b2)
+        {
+            bool On(RopeEnd e, BlockPos p, BlockPos q) => TiedTo(e, p, Atlas) || q != null && TiedTo(e, q, Atlas);
+            return Atlas.Ropes.FirstOrDefault(r => HookOps.HasToken(r.Note, FirstCable) && (On(r.A, a, a2) && On(r.B, b, b2) || On(r.A, b, b2) && On(r.B, a, a2)));
+        }
+
+        /// <summary>Somebody climbs on it, so it has to stay where it is.</summary>
+        bool InUse(IServerPlayer by, IRope r)
+        {
+            foreach (var p in sapi.World.AllOnlinePlayers)
+            {
+                if (p?.Entity is not { } e || !Atlas.IsOnRope(e.EntityId)) continue;
+                var at = Atlas.PosInWorld(e).XYZ; double y = Math.Max(1, e.LocalEyePos.Y);
+                for (double s = 0; s <= r.Length; s += .5) { var q = r.PointAt(s); if (at.HorizontalSquareDistanceTo(q.X, q.Z) < 1 && q.Y > at.Y - .5 && q.Y < at.Y + y + 1) { Err(by, "in-use"); return true; } }
+            }
+            return false;
+        }
+
+        /// <summary>Whoever works on a bridge has to be allowed to build at both of its ends. A claim that lets everybody use things does not give its bridges away.</summary>
+        bool MayWork(IServerPlayer by, params RopeEnd[] ends) => ends.All(e => e is not { Tie: RopeTie.World, Cell: { } c } || c.dimension != 0 || sapi.World.Claims.TryAccess(by, c, EnumBlockAccessFlags.BuildOrBreak));
+        bool MayWork(IServerPlayer by, ISpan s) => MayWork(by, s.ALeft, s.ARight, s.BLeft, s.BRight);
+
+        /// <summary>Takes a first cable away. A hook on its end goes back to whoever does it.</summary>
+        void TakeUp(IServerPlayer by, IRope r)
+        {
+            Atlas.RemoveRope(r.Id);
+            HookOps.GiveHooks(sapi.World, Atlas, by, (HookOps.HasHook(r, false) ? 1 : 0) + (HookOps.HasHook(r, true) ? 1 : 0));
+        }
+
+        ItemCoil CoilOf(IRope r) => string.IsNullOrEmpty(r?.Spec.Kind) ? null : sapi.World.GetItem(new AssetLocation(r.Spec.Kind)) as ItemCoil;
+        static bool IsSpliced(IRope r) => HookOps.HasSplice(r, false) && HookOps.HasSplice(r, true);
+
+        /// <summary>How much of its strength a rope keeps where it is made fast. The coil says the same.</summary>
+        public static double AtItsEnds(bool chain, bool spliced) => chain ? 1 : spliced ? RopeSystem.SplicedEfficiency : RopeSystem.KnottedEfficiency;
+
+        /// <summary>A rope as it bears when it is made fast at both ends. It gives as much for the same pull and breaks earlier.</summary>
+        public static RopeSpec MadeFast(RopeSpec s, bool spliced)
+        {
+            double k = AtItsEnds(s.Chain, spliced);
+            return new RopeSpec { Kind = s.Kind, Texture = s.Texture, Thickness = s.Thickness, KgPerBlock = s.KgPerBlock, Breaks = s.Breaks * k, Stretch = s.Stretch * k, Grip = s.Grip, Straight = s.Straight, Chain = s.Chain };
         }
 
         // ------------------------------------------------------------ 1. Diegetic RopeWerks Coil Stringing
@@ -381,59 +442,55 @@ namespace BridgeWerks
         {
             if (Atlas == null || slot?.Itemstack?.Collectible is not ItemCoil coil) return false;
             if (coil.Ladder) { Err(by, "need-coil"); return true; }
-            if (sel.Position.dimension == 0 && !sapi.World.Claims.TryAccess(by, sel.Position, EnumBlockAccessFlags.Use)) return false;
+            if (sel.Position.dimension == 0 && !sapi.World.Claims.TryAccess(by, sel.Position, EnumBlockAccessFlags.BuildOrBreak)) return false;
 
             int strands = ItemCoil.StrandsOf(slot.Itemstack);
             string coilCode = coil.Code.ToString();
-            double totalCoilLen = TotalMatchingCoilLength(by, slot, coilCode, strands);
+            bool spliced = ItemCoil.IsSpliced(slot.Itemstack);
+            double totalCoilLen = TotalMatchingCoilLength(by, slot, coilCode, strands, spliced);
             var spec = coil.SpecOf(slot.Itemstack);
+            var cable = MadeFast(spec, spliced);
 
-            if (!activeStringing.TryGetValue(by.PlayerUID, out var sess))
+            // The post it was begun at is gone, and the knot with it. So this is the first post again.
+            if (activeStringing.TryGetValue(by.PlayerUID, out var sess) && !StillTied(sess)) { activeStringing.Remove(by.PlayerUID); sess = null; }
+            if (sess == null)
             {
                 // Start stringing from Anchor A
-                var sibA = FindSiblingAnchor(sel.Position);
                 var endA = AnchorEnd(sel.Position);
                 var worldA = WorldOf(endA);
                 if (worldA == null) return false;
 
-                double width = 1.4;
-                RopeEnd endAL = endA, endAR = endA;
-                if (sibA != null)
-                {
-                    endAR = AnchorEnd(sibA);
-                    var wSib = WorldOf(endAR);
-                    if (wSib != null) width = GameMath.Clamp(worldA.DistanceTo(wSib), 0.9, 4.0);
-                }
-
                 sess = new StringingSession
                 {
                     AnchorA = sel.Position.Copy(),
-                    PairedA = sibA,
-                    EndAL = endAL,
-                    EndAR = endAR,
+                    EndAL = endA,
                     CoilCode = coilCode,
                     Strands = strands,
-                    Width = width,
                     WorldA = worldA,
                     CoilLength = totalCoilLen,
-                    Texture = spec.Texture
+                    Texture = spec.Texture,
+                    Cable = cable
                 };
+                PairUp(by, sess);
                 activeStringing[by.PlayerUID] = sess;
                 SendPreview(by, sess);
                 Sound("effect/ropestretch", worldA);
-                Tell(by, "start-string");
+                Tell(by, sess.PairedA == null ? "start-string-one" : "start-string");
                 return true;
             }
 
-            // Finish stringing at Anchor B
-            activeStringing.Remove(by.PlayerUID);
-            SendPreview(by, null);
-
-            if (sel.Position.Equals(sess.AnchorA) || (sess.PairedA != null && sel.Position.Equals(sess.PairedA)))
+            // Finish stringing at Anchor B. Whatever does not work here leaves the rope begun: the first post may be on the other side of a gorge.
+            void Arrived() { activeStringing.Remove(by.PlayerUID); SendPreview(by, null); }
+            if (sel.Position.Equals(sess.AnchorA))
             {
-                Err(by, "same-anchor");
+                Arrived();
+                Tell(by, "cancelled");
                 return true;
             }
+            PairUp(by, sess, sel.Position);
+            (sess.CoilCode, sess.Strands, sess.Texture, sess.Cable) = (coilCode, strands, spec.Texture, cable);      // what they arrive with is what it is built from
+            sess.CoilLength = totalCoilLen;
+            SendPreview(by, sess);
 
             var endB = AnchorEnd(sel.Position);
             var worldB = WorldOf(endB);
@@ -442,6 +499,18 @@ namespace BridgeWerks
 
             double chord = worldA2.DistanceTo(worldB);
             if (chord < 2.0) { Err(by, "too-close"); return true; }
+
+            // A deck hangs between two posts on each bank, and one walks through between them. Three ropes hang from one post.
+            var sibB = SecondPost(by, sel.Position, sess.AnchorA, sess.PairedA);
+            if (!sneak && (sess.PairedA == null || sibB == null))
+            {
+                // A post on land of somebody else is there to be seen, so it is not called missing.
+                var ba = sapi.World.BlockAccessor; bool theirs = sess.PairedA == null && SecondPost(ba, sess.AnchorA, sel.Position) != null || sibB == null && SecondPost(ba, sel.Position, sess.AnchorA, q => !q.Equals(sess.PairedA)) != null;
+                Err(by, theirs ? "second-post-not-yours" : sess.PairedA == null && sibB == null && OneBank(sess.AnchorA, sel.Position) ? "same-bank" : sibB != null ? "second-post-there" : sess.PairedA != null ? "second-post-here" : "second-post-both");
+                return true;
+            }
+
+            if (!sneak && WiderThanLong(chord, sess.AnchorA, sess.PairedA, sel.Position, sibB)) { Err(by, "wider-than-long"); return true; }
 
             // Dynamic procedural cable length (no arbitrary cap!): natural ~6% initial sag (auto-splices matching coils across inventory!)
             double neededOne = Math.Round(chord * 1.06 + 0.15, 1);
@@ -466,6 +535,7 @@ namespace BridgeWerks
                     CoilCode = coilCode,
                     CoilStrands = strands,
                     CoilBlocksPerSide = neededOne,
+                    Spliced = spliced,
                     Stepped = stepped,
                     ItemsPerSlat = 0
                 };
@@ -478,13 +548,15 @@ namespace BridgeWerks
                     MaxSlopeCos = stepped ? 0.55 : 0.68,
                     HasHandrails = true,
                     HandrailHeight = 1.1,
-                    Cable = spec
+                    Cable = cable
                 };
+                Arrived();
                 var sp = Atlas.AddSpan(spanSpec, sess.EndAL, sess.EndAL, endB, endB, neededOne);
                 if (sp != null)
                 {
+                    TakenFrom(sp);      // from the first moment on, or a cable that is coiled up at once would be paid for twice
                     sp.Note = meta.Pack();
-                    ConsumeMatchingCoils(by, slot, coil, neededOne, strands);
+                    ConsumeMatchingCoils(by, slot, coil, neededOne, strands, spliced);
                     Sound("effect/ropestretch", worldB);
                     Tell(by, "vbridge-created", neededOne.ToString("0.#"));
                 }
@@ -492,9 +564,7 @@ namespace BridgeWerks
             }
 
             // Compute left & right anchors across width (up to 4.0 blocks wide!)
-            var sibB = FindSiblingAnchor(sel.Position);
-            ComputePairedEnds(sess.AnchorA, sess.PairedA, sel.Position, sibB, worldA2, worldB, sess.Width,
-                out var aL, out var aR, out var bL, out var bR, out double actualWidth);
+            ComputePairedEnds(sess.AnchorA, sess.PairedA, sel.Position, sibB, out var aL, out var aR, out var bL, out var bR, out double actualWidth);
 
             // Detect overhead Suspension / Grand Cable Saddles above Anchor A & Anchor B (up to 64 blocks high!)
             var wAL = WorldOf(aL); var wAR = WorldOf(aR);
@@ -504,38 +574,33 @@ namespace BridgeWerks
             BlockPos posBL = bL.Cell ?? sel.Position;
             BlockPos posBR = bR.Cell ?? sibB ?? sel.Position;
 
-            bool hasAL = TryFindOverheadSaddle(posAL, out var tAL, out bool gAL, out var pAL);
-            bool hasAR = TryFindOverheadSaddle(posAR, out var tAR, out bool gAR, out var pAR);
-            bool hasBL = TryFindOverheadSaddle(posBL, out var tBL, out bool gBL, out var pBL);
-            bool hasBR = TryFindOverheadSaddle(posBR, out var tBR, out bool gBR, out var pBR);
+            bool Over(BlockPos post, out Vec3d at, out bool grand, out string tint)
+            {
+                if (Loaded(post) || !sess.Saddles.TryGetValue(post, out var last)) return TryFindOverheadSaddle(post, out at, out grand, out tint);
+                (at, grand, tint) = (last.At.Clone(), last.Grand, last.Paint); return true;
+            }
+            bool hasAL = Over(posAL, out var tAL, out bool gAL, out var pAL);
+            bool hasAR = Over(posAR, out var tAR, out bool gAR, out var pAR);
+            bool hasBL = Over(posBL, out var tBL, out bool gBL, out var pBL);
+            bool hasBR = Over(posBR, out var tBR, out bool gBR, out var pBR);
 
             List<Vec3d> towers = null;
             List<Vec3d> backstays = null;
             bool isGrand = false;
             string paint = null;
 
-            if ((hasAL || hasAR) && (hasBL || hasBR))
+            // A tower counts when there is a saddle over every post: over each its own, or one that both can reach.
+            if (hasAL && hasAR && hasBL && hasBR)
             {
                 var offA = wAR - wAL;
                 var offB = wBR - wBL;
-                if (!hasAL && hasAR) tAL = tAR.AddCopy(-offA.X, 0, -offA.Z);
-                if (!hasAR && hasAL) tAR = tAL.AddCopy(offA.X, 0, offA.Z);
-                if (!hasBL && hasBR) tBL = tBR.AddCopy(-offB.X, 0, -offB.Z);
-                if (!hasBR && hasBL) tBR = tBL.AddCopy(offB.X, 0, offB.Z);
-
-                // If both left and right resolved to the exact same single center saddle block, spread symmetrically across width
-                if (tAL.SquareDistanceTo(tAR) < 0.04)
+                // Two cables on one saddle hang straight over the edges of the deck, and so do the hangers. From a cable further in they would lean and pull harder.
+                static void Apart(ref Vec3d l, ref Vec3d r, Vec3d across)
                 {
-                    var midA = tAL.Clone();
-                    tAL = midA.AddCopy(-offA.X * 0.5, 0, -offA.Z * 0.5);
-                    tAR = midA.AddCopy(offA.X * 0.5, 0, offA.Z * 0.5);
+                    if (l.SquareDistanceTo(r) >= 0.04) return; var mid = l;
+                    (l, r) = (mid.AddCopy(-across.X * 0.5, 0, -across.Z * 0.5), mid.AddCopy(across.X * 0.5, 0, across.Z * 0.5));
                 }
-                if (tBL.SquareDistanceTo(tBR) < 0.04)
-                {
-                    var midB = tBL.Clone();
-                    tBL = midB.AddCopy(-offB.X * 0.5, 0, -offB.Z * 0.5);
-                    tBR = midB.AddCopy(offB.X * 0.5, 0, offB.Z * 0.5);
-                }
+                Apart(ref tAL, ref tAR, offA); Apart(ref tBL, ref tBR, offB);
 
                 // Keep tower left/right aligned with deck left/right (never crossed)
                 if ((tAR - tAL).Dot(offA) < 0) (tAL, tAR) = (tAR, tAL);
@@ -599,49 +664,42 @@ namespace BridgeWerks
                 ? (isGrand ? Math.Round(chord * 1.008 + 0.06, 2) : Math.Round(chord * 1.015 + 0.08, 1))
                 : neededOne;
 
-            // Check if a first cable is already pending between these anchors
-            var pending = pendingFirstCables.FirstOrDefault(pc =>
-                (pc.AnchorA.Equals(sess.AnchorA) && pc.AnchorB.Equals(sel.Position)) ||
-                (pc.AnchorA.Equals(sel.Position) && pc.AnchorB.Equals(sess.AnchorA)));
-
-            if (pending != null)
+            // A first cable already hangs here, and this is the second
+            if (FirstCableBetween(sess.AnchorA, sess.PairedA, sel.Position, sibB) is { } first)
             {
-                pendingFirstCables.Remove(pending);
-                if (pending.PreviewRopeId != Guid.Empty) Atlas.RemoveRope(pending.PreviewRopeId);
-                double len = towers is { Count: >= 4 } ? deckSpanLen : Math.Max(pending.Length, neededOne);
-                CreateDeckSpan(by, slot, coil, neededOne, strands, spec, aL, aR, bL, bR, len, actualWidth, stepped, towers, backstays, isGrand, paint);
+                var was = CoilOf(first);
+                if (was != coil || was.StrandsOf(first) != strands || IsSpliced(first) != spliced)
+                {
+                    Err(by, "other-rope", was == null ? first.Spec.Kind : was.GetHeldItemName(was.Roll(first.Full, was.StrandsOf(first), IsSpliced(first))));
+                    return true;
+                }
+                if (!MayWork(by, first.A, first.B) || InUse(by, first)) return true;
+                // The first cable goes when the bridge hangs. If nothing comes of the bridge, it stays.
+                if (!CreateDeckSpan(by, slot, coil, neededOne, (first.Full + neededOne) / 2, strands, spliced, cable, aL, aR, bL, bR, deckSpanLen, actualWidth, stepped, towers, backstays, isGrand, paint)) return true;
+                TakeUp(by, first); Arrived();
                 return true;
             }
 
+            Arrived();
             // If inventory has enough spliced matching coil length for BOTH twin cables, string both in one smooth gesture!
             double neededTwin = Math.Round(neededOne * 2.0, 1);
             if (by.WorldData.CurrentGameMode == EnumGameMode.Creative || totalCoilLen + 0.05 >= neededTwin)
             {
-                CreateDeckSpan(by, slot, coil, neededTwin, strands, spec, aL, aR, bL, bR, deckSpanLen, actualWidth, stepped, towers, backstays, isGrand, paint);
+                CreateDeckSpan(by, slot, coil, neededTwin, neededOne, strands, spliced, cable, aL, aR, bL, bR, deckSpanLen, actualWidth, stepped, towers, backstays, isGrand, paint);
                 return true;
             }
 
-            // Otherwise string the 1st cable and remember it until the player strings the 2nd coil!
-            var previewRope = Atlas.AddRope(spec, aL, bL, neededOne, neededOne);
-            pendingFirstCables.Add(new PendingFirstCable
-            {
-                AnchorA = sess.AnchorA,
-                AnchorB = sel.Position.Copy(),
-                EndAL = aL, EndAR = aR, EndBL = bL, EndBR = bR,
-                Spec = spec,
-                CoilCode = coilCode,
-                Strands = strands,
-                Length = neededOne,
-                Width = actualWidth,
-                PreviewRopeId = previewRope?.Id ?? Guid.Empty
-            });
-            ConsumeMatchingCoils(by, slot, coil, neededOne, strands);
+            // Otherwise string the 1st cable. It is an ordinary rope until the second one hangs beside it.
+            double fast = AtItsEnds(spec.Chain, spliced); aL.KnotFactor = fast; bL.KnotFactor = fast;
+            if (Atlas.AddRope(spec, aL, bL, neededOne, neededOne) is not { } rope) return true;
+            rope.Note = spliced ? HookOps.AddToken(HookOps.AddToken(FirstCable, HookOps.SpliceAToken), HookOps.SpliceBToken) : FirstCable;
+            ConsumeMatchingCoils(by, slot, coil, neededOne, strands, spliced);
             Sound("effect/ropestretch", worldB);
             Tell(by, "first-cable-strung", neededOne.ToString("0.#"));
             return true;
         }
 
-        void CreateDeckSpan(IServerPlayer by, ItemSlot slot, ItemCoil coil, double consumeBlocks, int strands, RopeSpec cableSpec,
+        bool CreateDeckSpan(IServerPlayer by, ItemSlot slot, ItemCoil coil, double consumeBlocks, double blocksPerSide, int strands, bool spliced, RopeSpec cableSpec,
             RopeEnd aL, RopeEnd aR, RopeEnd bL, RopeEnd bR, double spanLength, double width, bool stepped,
             List<Vec3d> towers, List<Vec3d> backstays, bool isGrand, string paint)
         {
@@ -662,7 +720,8 @@ namespace BridgeWerks
             int stations = Math.Max(3, (int)Math.Ceiling(spanLength / 0.95));
             var emptyPlanks = new bool[stations];
             var sp = Atlas.AddSpan(spanSpec, aL, aR, bL, bR, spanLength, emptyPlanks, towers);
-            if (sp == null) return;
+            if (sp == null) return false;
+            TakenFrom(sp);              // from the first moment on, or a cable that is coiled up at once would be paid for twice
 
             var meta = new SpanMeta
             {
@@ -671,7 +730,8 @@ namespace BridgeWerks
                 DeckItemCode = "game:plank-oak",
                 CoilCode = coil.Code.ToString(),
                 CoilStrands = strands,
-                CoilBlocksPerSide = spanLength,
+                CoilBlocksPerSide = blocksPerSide,
+                Spliced = spliced,
                 Stepped = stepped,
                 ItemsPerSlat = width > 2.6 ? 3 : (width > 1.2 ? 2 : 1),
                 Towers = towers?.SelectMany(t => new[] { t.X, t.Y, t.Z }).ToArray(),
@@ -681,41 +741,25 @@ namespace BridgeWerks
             };
             sp.Note = meta.Pack();
 
-            ConsumeMatchingCoils(by, slot, coil, consumeBlocks, strands);
+            ConsumeMatchingCoils(by, slot, coil, consumeBlocks, strands, spliced);
             var endPos = WorldOf(bL) ?? by.Entity.Pos.XYZ;
             Sound("effect/ropestretch", endPos);
             string msgKey = isSuspension
                 ? (backstays != null ? "grand-suspension-created" : "suspension-created")
                 : "deck-created";
             Tell(by, msgKey, spanLength.ToString("0.#"), width.ToString("0.#"));
+            return true;
         }
 
-        void ComputePairedEnds(BlockPos posA, BlockPos sibA, BlockPos posB, BlockPos sibB, Vec3d wA, Vec3d wB, double defaultWidth,
-            out RopeEnd aL, out RopeEnd aR, out RopeEnd bL, out RopeEnd bR, out double width)
+        void ComputePairedEnds(BlockPos posA, BlockPos sibA, BlockPos posB, BlockPos sibB, out RopeEnd aL, out RopeEnd aR, out RopeEnd bL, out RopeEnd bR, out double width)
         {
-            Vec3d fwd = wB - wA;
-            Vec3d side = new Vec3d(-fwd.Z, 0, fwd.X);
-            double sl = side.Length();
-            side = sl > 1e-5 ? side * (1.0 / sl) : new Vec3d(1, 0, 0);
-
-            if (sibA != null && sibB != null)
-            {
-                aL = AnchorEnd(posA); aR = AnchorEnd(sibA);
-                var eB1 = AnchorEnd(posB); var eB2 = AnchorEnd(sibB);
-                var vA = WorldOf(aR) - WorldOf(aL);
-                var vB = WorldOf(eB2) - WorldOf(eB1);
-                // Keep left/right uncrossed
-                if (vA.Dot(vB) < 0) (bL, bR) = (eB2, eB1); else (bL, bR) = (eB1, eB2);
-                width = GameMath.Clamp((vA.Length() + vB.Length()) * 0.5, 0.9, 4.0);
-                return;
-            }
-
-            width = GameMath.Clamp(defaultWidth, 1.0, 4.0);
-            double hw = width * 0.5;
-            aL = AnchorEnd(posA, new Vec3d(0.5 - side.X * hw, 0.78, 0.5 - side.Z * hw));
-            aR = AnchorEnd(posA, new Vec3d(0.5 + side.X * hw, 0.78, 0.5 + side.Z * hw));
-            bL = AnchorEnd(posB, new Vec3d(0.5 - side.X * hw, 0.78, 0.5 - side.Z * hw));
-            bR = AnchorEnd(posB, new Vec3d(0.5 + side.X * hw, 0.78, 0.5 + side.Z * hw));
+            aL = AnchorEnd(posA); aR = AnchorEnd(sibA);
+            var eB1 = AnchorEnd(posB); var eB2 = AnchorEnd(sibB);
+            var vA = WorldOf(aR) - WorldOf(aL);
+            var vB = WorldOf(eB2) - WorldOf(eB1);
+            // Keep left/right uncrossed
+            if (vA.Dot(vB) < 0) (bL, bR) = (eB2, eB1); else (bL, bR) = (eB1, eB2);
+            width = GameMath.Clamp((vA.Length() + vB.Length()) * 0.5, 0.9, 4.0);
         }
 
         // ------------------------------------------------------------ 2. Anchor Feed Decking (Slide slats/roadway out from either anchor)
@@ -725,10 +769,10 @@ namespace BridgeWerks
             if (Atlas == null || !DeckMaterial.TryMatch(slot?.Itemstack, out var mat)) return false;
             var span = FindSpansAt(Atlas, sel.Position).FirstOrDefault(s => s.Spec.Style != SpanStyle.VBridge && s.State == SpanState.Intact);
             if (span == null) return false;
+            if (!MayWork(by, span)) return true;
 
             // Decide whether this anchor is end A (fill 0..N-1) or end B (fill N-1..0)
-            bool fromA = (span.ALeft.Cell != null && span.ALeft.Cell.Equals(sel.Position)) ||
-                         (span.ARight.Cell != null && span.ARight.Cell.Equals(sel.Position));
+            bool fromA = TiedTo(span.ALeft, sel.Position, Atlas) || TiedTo(span.ARight, sel.Position, Atlas);
             int nextIdx = -1;
             if (fromA)
             {
@@ -746,7 +790,8 @@ namespace BridgeWerks
         bool LashSlat(IServerPlayer by, ItemSlot slot, ISpan span, int slatIndex, DeckMaterial mat)
         {
             if (slatIndex < 0 || slatIndex >= span.Stations || span.Planks[slatIndex]) return false;
-            var meta = SpanMeta.Unpack(span.Note);
+            var meta = DeckOf(by, span, by.Entity.Pos.XYZ);
+            if (slatIndex >= span.Stations || span.Planks[slatIndex]) return true;
             int widthBonus = span.Spec.Width > 2.8 ? 2 : (span.Spec.Width > 2.0 ? 1 : 0);
             int cost = Math.Max(1, mat.BaseItemsPerSlat + (mat.Kind is "stone" or "grate" ? (span.Spec.Width > 2.6 ? 1 : 0) : widthBonus));
             bool creative = by.WorldData.CurrentGameMode == EnumGameMode.Creative;
@@ -762,15 +807,17 @@ namespace BridgeWerks
                 slot.MarkDirty();
             }
 
-            // Record placed wood/bamboo/log/stone/grate look in metadata
+            // Every bay knows what lies in it
+            double kg = mat.KgPerBlock * (span.Spec.Width / 1.4);
+            meta.Lay(slatIndex, new DeckLot { Kind = mat.Kind, Texture = mat.Texture, Item = mat.ItemCode, Per = cost, Kg = kg });
             meta.DeckKind = mat.Kind;
             meta.DeckTexture = mat.Texture;
             meta.DeckItemCode = mat.ItemCode;
             meta.ItemsPerSlat = cost;
             span.Note = meta.Pack();
 
-            Atlas.SetSpanSlatMass(span.Id, mat.KgPerBlock * (span.Spec.Width / 1.4));
             Atlas.SetSpanSlat(span.Id, slatIndex, true);
+            Atlas.SetSpanSlatMass(span.Id, meta.MeanKg(span.Planks));
             span.SampleSurface((slatIndex + 0.5) / span.Stations, 0, out var at, out _, out _);
             string snd = mat.Kind == "stone" ? "block/rock-hit-pickaxe" : (mat.Kind == "grate" ? "block/anvil" : "block/planks");
             Sound(snd, at, 16, 0.95f + (float)(sapi.World.Rand.NextDouble() * 0.12));
@@ -786,15 +833,12 @@ namespace BridgeWerks
         {
             if (span.Spec.Style == SpanStyle.VBridge || span.State != SpanState.Intact) return;
             var meta = SpanMeta.Unpack(span.Note);
-            meta.Lanterns ??= new List<int>();
             bool creative = by.WorldData.CurrentGameMode == EnumGameMode.Creative;
 
-            if (meta.Lanterns.Contains(slatIndex))
+            if (meta.TakeLamp(slatIndex) is { } lamp)
             {
-                meta.Lanterns.Remove(slatIndex);
-                if (meta.Lanterns.Count == 0) meta.Lanterns = null;
                 span.Note = meta.Pack();
-                if (!creative) GiveBackLanterns(by, meta.LanternItemCode, meta.LanternAttrs, 1, at);
+                if (!creative) GiveBackLantern(by, lamp, at);
                 Sound("block/anvil", at, 14, 1.15f);
                 Tell(by, "lantern-removed", slatIndex + 1);
                 return;
@@ -810,10 +854,7 @@ namespace BridgeWerks
                 slot.TakeOut(1);
                 slot.MarkDirty();
             }
-            meta.Lanterns.Add(slatIndex);
-            meta.Lanterns.Sort();
-            meta.LanternItemCode = code;
-            meta.LanternAttrs = $"{mat}|{lining}|{glass}";
+            meta.HangLamp(slatIndex, code, $"{mat}|{lining}|{glass}");
             span.Note = meta.Pack();
             Sound("block/anvil", at, 16, 1.05f);
             Tell(by, "lantern-hung", slatIndex + 1);
@@ -829,6 +870,7 @@ namespace BridgeWerks
 
             var wA = WorldOf(span.ALeft); var wB = WorldOf(span.BLeft);
             if (wA == null || wB == null) return false;
+            if (!MayWork(by, span)) return true;
             double chord = wA.DistanceTo(wB);
             double step = Math.Max(0.25, chord * 0.015);
             double target = slacken ? span.Length + step : span.Length - step;
@@ -836,24 +878,118 @@ namespace BridgeWerks
             if (!slacken && target < chord * 1.005) { Err(by, "taut-limit"); return true; }
             if (slacken && target > chord * 1.45) { Err(by, "slack-limit"); return true; }
 
+            // A bridge of three ropes hangs no deeper than its rope is long. What it lacks comes out of the bag, for coiled up it is a rope of that length.
+            if (slacken && span.Spec.Style == SpanStyle.VBridge)
+            {
+                var of = SpanMeta.Unpack(span.Note); double strung = of.CoilBlocksPerSide > 0 ? of.CoilBlocksPerSide : span.Length, more = Math.Ceiling((target - strung) * 10 - .01) / 10;
+                if (more > 0)
+                {
+                    var hand = by.InventoryManager.ActiveHotbarSlot; bool creative = by.WorldData.CurrentGameMode == EnumGameMode.Creative;
+                    if (sapi.World.GetItem(new AssetLocation(of.CoilCode ?? "")) is not ItemCoil kind || !creative && TotalMatchingCoilLength(by, hand, of.CoilCode, of.CoilStrands, of.Spliced) + .01 < more) { Err(by, "slack-needs-rope", more.ToString("0.#")); return true; }
+                    ConsumeMatchingCoils(by, hand, kind, more, of.CoilStrands, of.Spliced);
+                    of.CoilBlocksPerSide = Math.Round(strung + more, 1); span.Note = of.Pack();
+                }
+            }
+            span.Note = DeckOf(by, span, wA).Pack();
             Atlas.SetSpanLength(span.Id, Math.Round(target, 2));
+            DeckOf(by, span, wA);
             Sound("effect/ropestretch", wA, 14);
             Tell(by, slacken ? "slackened" : "tightened", target.ToString("0.#"));
             return true;
         }
 
+        /// <summary>
+        /// What lies in every bay of a bridge. With more rope there is room for another bay at the far end, and with less one has to come out and goes to whoever is at work, or lies at the post.
+        /// The physics spreads its planks over the new number of bays; what somebody laid is what counts, and it is put back here.
+        /// </summary>
+        SpanMeta DeckOf(IServerPlayer by, ISpan span, Vec3d at)
+        {
+            var meta = SpanMeta.Unpack(span.Note); if (span.Spec.Style == SpanStyle.VBridge) return meta;
+            meta.Know(span.Planks, span.Spec.SlatKgPerBlock);
+            int n = span.Stations, was = meta.Bays.Length; var laid = meta.Laid(); if (n == was && laid.SequenceEqual(span.Planks)) return meta;
+
+            bool creative = by?.WorldData.CurrentGameMode == EnumGameMode.Creative;
+            for (int i = n; i < was; i++)
+            {
+                if (meta.LotAt(i, laid) is { } lot && !creative) GiveBackItem(by, lot.Item, Math.Max(1, lot.Per), at);
+                if (meta.TakeLamp(i) is { } lamp && !creative) GiveBackLantern(by, lamp, at);
+            }
+            if (n != was) meta.Bays = n < was ? meta.Bays[..n] : meta.Bays.PadRight(n, '-');
+            span.Note = meta.Pack();
+            Atlas.SetSpanPlanks(span.Id, meta.Laid());
+            if (span.Planks.Contains(true)) Atlas.SetSpanSlatMass(span.Id, meta.MeanKg(span.Planks));
+            return meta;
+        }
+
+        // ------------------------------------------------------------ Cables that somebody else coils up
+
+        sealed class Watch { public IRope Left, Right; public double Taken; public string Note, Bays; }
+        readonly Dictionary<Guid, Watch> watched = new();
+
+        /// <summary>With RopeWerks a cable of a bridge can be coiled up like any other rope. How much rope of this bridge somebody already has in the bag that way.</summary>
+        double TakenFrom(ISpan span)
+        {
+            if (!watched.TryGetValue(span.Id, out var w)) watched[span.Id] = w = new Watch();
+            void See(Guid now, ref IRope was)
+            {
+                if (now != Guid.Empty) { if (was?.Id != now) was = Atlas.GetRope(now) ?? was; }
+                else if (was != null) { w.Taken += Math.Round(was.Full, 1); was = null; }
+            }
+            See(span.LeftRopeId, ref w.Left); See(span.RightRopeId, ref w.Right);
+            return w.Taken;
+        }
+
+        /// <summary>Another mod can hang bridges of its own in Atlas Core. What they are made of is not known here.</summary>
+        internal static bool Ours(ISpan span) => span?.Spec.Kind?.StartsWith("bridgewerks:", StringComparison.Ordinal) == true;
+
+        /// <summary>Looks after the bridges of this mod: who coils up one of the cables has taken the bridge down, and a cable that was hauled in or let out does not change what was laid.</summary>
+        void LookAfter(ISpan span)
+        {
+            if (!Ours(span)) return;
+            var post = WorldOf(span.ALeft) ?? WorldOf(span.BLeft) ?? span.LeftPoints[0];
+            if (TakenFrom(span) > 0)
+            {
+                // Who did it is not told. The rest of the bridge lies at the end that somebody is nearest to, and not across the gorge.
+                var near = sapi.World.AllOnlinePlayers.Where(p => p?.Entity != null).Select(p => p.Entity.Pos.XYZ).ToList(); double Off(Vec3d at) => near.Count == 0 ? 0 : near.Min(q => q.SquareDistanceTo(at));
+                TakeDown(null, span, WorldOf(span.BLeft) is { } other && Off(other) < Off(post) ? other : post); return;
+            }
+            if (span.Spec.Style == SpanStyle.VBridge) return;
+            var w = watched[span.Id];
+            if (!ReferenceEquals(w.Note, span.Note)) (w.Note, w.Bays) = (span.Note, SpanMeta.Unpack(span.Note).Bays);
+            bool same = w.Bays?.Length == span.Stations; for (int i = 0; same && i < w.Bays.Length; i++) same = w.Bays[i] != '-' == span.Planks[i];
+            if (!same) span.Note = DeckOf(null, span, post).Pack();
+        }
+
+        /// <summary>Takes a bridge down and gives everything back: rope, deck and lanterns, to a player or on the ground.</summary>
+        void TakeDown(IServerPlayer by, ISpan span, Vec3d at)
+        {
+            double taken = TakenFrom(span); var meta = DeckOf(by, span, at); bool single = span.Spec.Style == SpanStyle.VBridge;
+            var deck = single ? new List<DeckLot>() : Enumerable.Range(0, span.Stations).Select(i => meta.LotAt(i, span.Planks)).Where(l => l != null).ToList();
+            int hooks = new[] { span.LeftRopeId, span.RightRopeId }.Select(Atlas.GetRope).Sum(r => (HookOps.HasHook(r, false) ? 1 : 0) + (HookOps.HasHook(r, true) ? 1 : 0));
+            Atlas.RemoveSpan(span.Id); watched.Remove(span.Id); lastCreakMs.Remove(span.Id);
+            if (by?.WorldData.CurrentGameMode == EnumGameMode.Creative) return;
+
+            double each = meta.CoilBlocksPerSide > 0 ? meta.CoilBlocksPerSide : span.Length, rope = Math.Round((single ? each : each * 2) - taken, 1);
+            // In as many pieces as it was strung, and together never more than was taken for it.
+            double piece = single || taken > 0 ? rope : Math.Round(rope / 2, 1);
+            GiveBackCoil(by, meta.CoilCode, piece, meta.CoilStrands, meta.Spliced, at);
+            GiveBackCoil(by, meta.CoilCode, rope - piece, meta.CoilStrands, meta.Spliced, at);
+            foreach (var kind in deck.GroupBy(l => l.Item)) GiveBackItem(by, kind.Key, kind.Sum(l => Math.Max(1, l.Per)), at);
+            HookOps.GiveHooks(sapi.World, Atlas, by, hooks, at);
+            while (meta.Lanterns is { Count: > 0 } && meta.TakeLamp(meta.Lanterns[0]) is { } lamp) GiveBackLantern(by, lamp, at);
+        }
+
         public bool OnAnchorDismantle(IServerPlayer by, BlockSelection sel)
         {
             if (Atlas == null) return false;
-            if (sel.Position.dimension == 0 && !sapi.World.Claims.TryAccess(by, sel.Position, EnumBlockAccessFlags.Use)) return false;
+            if (sel.Position.dimension == 0 && !sapi.World.Claims.TryAccess(by, sel.Position, EnumBlockAccessFlags.BuildOrBreak)) return false;
 
             // Cancel pending first cable if any
-            var pending = pendingFirstCables.FirstOrDefault(pc => pc.AnchorA.Equals(sel.Position) || pc.AnchorB.Equals(sel.Position));
-            if (pending != null)
+            if (FirstCableAt(sel.Position) is { } first)
             {
-                pendingFirstCables.Remove(pending);
-                if (pending.PreviewRopeId != Guid.Empty) Atlas.RemoveRope(pending.PreviewRopeId);
-                GiveBackCoil(by, pending.CoilCode, pending.Length, pending.Strands);
+                if (!MayWork(by, first.A, first.B) || InUse(by, first)) return true;
+                TakeUp(by, first);
+                if (CoilOf(first) is { } kind && by.WorldData.CurrentGameMode != EnumGameMode.Creative) GiveBackCoil(by, first.Spec.Kind, first.Full, kind.StrandsOf(first), IsSpliced(first), by.Entity.Pos.XYZ);
                 Tell(by, "dismantled");
                 return true;
             }
@@ -866,8 +1002,7 @@ namespace BridgeWerks
         public bool DismantleSpan(IServerPlayer by, ISpan span)
         {
             if (Atlas == null || span == null) return false;
-            foreach (var e in new[] { span.ALeft, span.ARight, span.BLeft, span.BRight })
-                if (e is { Tie: RopeTie.World, Cell: { } c } && c.dimension == 0 && !sapi.World.Claims.TryAccess(by, c, EnumBlockAccessFlags.Use)) return false;
+            if (!MayWork(by, span)) return false;
 
             // Safety check: refuse to delete a bridge while anyone is standing on it!
             if (IsSpanOccupied(span))
@@ -876,52 +1011,30 @@ namespace BridgeWerks
                 return true;
             }
 
-            var meta = SpanMeta.Unpack(span.Note);
-            int plankCount = span.Spec.Style == SpanStyle.VBridge ? 0 : span.Planks.Count(p => p);
-            int cables = span.Spec.Style == SpanStyle.VBridge ? 1 : 2;
-            var dropAt = WorldOf(span.ALeft) ?? by.Entity.Pos.XYZ;
-
-            Atlas.RemoveSpan(span.Id);
-
-            if (by.WorldData.CurrentGameMode != EnumGameMode.Creative)
-            {
-                // Return coils (automatically splits >100m spliced spans into clean RopeWerks coil stacks!)
-                for (int c = 0; c < cables; c++)
-                    GiveBackCoil(by, meta.CoilCode, meta.CoilBlocksPerSide > 0 ? meta.CoilBlocksPerSide : span.Length, meta.CoilStrands);
-
-                // Return lashed planks/stone/grate
-                int totalItems = plankCount * Math.Max(1, meta.ItemsPerSlat);
-                if (totalItems > 0 && !string.IsNullOrEmpty(meta.DeckItemCode))
-                    GiveBackItem(by, meta.DeckItemCode, totalItems, dropAt);
-
-                // Return hung bridge lanterns (preserving material/lining/glass attributes)
-                if (meta.Lanterns is { Count: > 0 })
-                    GiveBackLanterns(by, meta.LanternItemCode, meta.LanternAttrs, meta.Lanterns.Count, dropAt);
-            }
-
-            Sound("effect/ropestretch", dropAt);
+            var at = WorldOf(span.ALeft) ?? by.Entity.Pos.XYZ;
+            TakeDown(by, span, by.Entity.Pos.XYZ);       // what does not fit into the bag lies where they stand, not across the gorge
+            Sound("effect/ropestretch", at);
             Tell(by, "dismantled");
             return true;
         }
 
-        void GiveBackLanterns(IServerPlayer by, string itemCode, string attrs, int count, Vec3d dropAt)
+        /// <summary>Into the bag, and what does not fit there on the ground.</summary>
+        void Give(IServerPlayer by, ItemStack stack, Vec3d at)
         {
-            if (count <= 0) return;
-            var obj = sapi.World.GetBlock(new AssetLocation(string.IsNullOrEmpty(itemCode) ? "game:lantern-large-up" : itemCode));
+            by?.InventoryManager.TryGiveItemstack(stack, true);
+            if (stack.StackSize > 0) sapi.World.SpawnItemEntity(stack, at.AddCopy(0, 0.5, 0));
+        }
+
+        void GiveBackLantern(IServerPlayer by, (string Code, string Attrs) lamp, Vec3d at)
+        {
+            var obj = sapi.World.GetBlock(new AssetLocation(string.IsNullOrEmpty(lamp.Code) ? "game:lantern-large-up" : lamp.Code));
             if (obj == null) return;
-            string[] parts = (attrs ?? "iron|plain|quartz").Split('|');
-            string mat = parts.Length > 0 && !string.IsNullOrEmpty(parts[0]) ? parts[0] : "iron";
-            string lining = parts.Length > 1 && !string.IsNullOrEmpty(parts[1]) ? parts[1] : "plain";
-            string glass = parts.Length > 2 && !string.IsNullOrEmpty(parts[2]) ? parts[2] : "quartz";
-            for (int i = 0; i < count; i++)
-            {
-                var st = new ItemStack(obj, 1);
-                st.Attributes.SetString("material", mat);
-                st.Attributes.SetString("lining", lining);
-                st.Attributes.SetString("glass", glass);
-                if (!by.InventoryManager.TryGiveItemstack(st, true))
-                    sapi.World.SpawnItemEntity(st, dropAt.AddCopy(0, 0.5, 0));
-            }
+            var parts = (string.IsNullOrEmpty(lamp.Attrs) ? "iron|plain|quartz" : lamp.Attrs).Split('|'); var st = new ItemStack(obj, 1);
+            string Part(int i, string or) => parts.Length > i && parts[i].Length > 0 ? parts[i] : or;
+            st.Attributes.SetString("material", Part(0, "iron"));
+            st.Attributes.SetString("lining", Part(1, "plain"));
+            st.Attributes.SetString("glass", Part(2, "quartz"));
+            Give(by, st, at);
         }
 
         void GiveBackItem(IServerPlayer by, string itemCode, int count, Vec3d dropAt)
@@ -933,14 +1046,12 @@ namespace BridgeWerks
             while (count > 0)
             {
                 int take = Math.Min(count, obj.MaxStackSize);
-                var st = new ItemStack(obj, take);
-                if (!by.InventoryManager.TryGiveItemstack(st, true))
-                    sapi.World.SpawnItemEntity(st, dropAt.AddCopy(0, 0.5, 0));
+                Give(by, new ItemStack(obj, take), dropAt);
                 count -= take;
             }
         }
 
-        void GiveBackCoil(IServerPlayer by, string code, double blocks, int strands)
+        void GiveBackCoil(IServerPlayer by, string code, double blocks, int strands, bool spliced, Vec3d at)
         {
             if (string.IsNullOrEmpty(code) || blocks < 0.5) return;
             if (sapi.World.GetItem(new AssetLocation(code)) is not ItemCoil coil) return;
@@ -949,9 +1060,7 @@ namespace BridgeWerks
             while (rem >= 0.5)
             {
                 double chunk = Math.Min(ItemCoil.Longest, Math.Round(rem, 1));
-                var st = coil.Roll(chunk, clampedStrands);
-                if (!by.InventoryManager.TryGiveItemstack(st, true))
-                    sapi.World.SpawnItemEntity(st, by.Entity.Pos.XYZ.AddCopy(0, 0.5, 0));
+                Give(by, coil.Roll(chunk, clampedStrands, spliced), at);
                 rem -= chunk;
             }
         }
@@ -986,8 +1095,10 @@ namespace BridgeWerks
             }
             if (pkt.What is BridgeAct.AnchorFeed or BridgeAct.AnchorTune or BridgeAct.AnchorDismantle or BridgeAct.AnchorCoil)
             {
-                var pos = new BlockPos(pkt.Bx, pkt.By, pkt.Bz);
-                if (pos.ToVec3d().Add(0.5, 0.5, 0.5).DistanceTo(by.Entity.Pos.XYZ.AddCopy(0, 1.5, 0)) > Math.Min(by.WorldData.PickingRange, Reach) + 2.5) return;
+                var pos = new BlockPos(pkt.Bx, pkt.By % BlockPos.DimensionBoundary, pkt.Bz, pkt.By / BlockPos.DimensionBoundary);
+                // A post aboard a ship is a block in the ship's berth. How far off it is, is measured from where the ship is.
+                var mid = Atlas.TryFindAboard(pos, out var ship, out var cell) ? ship.LocalToWorld(new Vec3d(cell.X + 0.5, cell.Y + 0.5, cell.Z + 0.5)) : pos.ToVec3d().Add(0.5, 0.5, 0.5);
+                if (mid.DistanceTo(by.Entity.Pos.XYZ.AddCopy(0, 1.5, 0)) > Math.Min(by.WorldData.PickingRange, Reach) + 2.5) return;
                 if (sapi.World.BlockAccessor.GetBlock(pos) is not BlockAnchor) return;
                 var sel = new BlockSelection { Position = pos, Face = BlockFacing.UP };
                 if (pkt.What == BridgeAct.AnchorCoil) OnAnchorCoil(by, by.InventoryManager.ActiveHotbarSlot, sel, pkt.Flag);
@@ -998,16 +1109,19 @@ namespace BridgeWerks
             }
             if (pkt.What == BridgeAct.SpanDismantle)
             {
-                if (!Guid.TryParse(pkt.SpanId ?? "", out var dsid) || Atlas.GetSpan(dsid) is not { } dspan) return;
+                if (!Guid.TryParse(pkt.SpanId ?? "", out var dsid) || Atlas.GetSpan(dsid) is not { } dspan || !Ours(dspan)) return;
+                var from = by.Entity.Pos.XYZ.AddCopy(0, 1.5, 0); double reach = Math.Min(by.WorldData.PickingRange, Reach) + 2.5;
+                if (dspan.LeftPoints.Concat(dspan.RightPoints).All(q => q.DistanceTo(from) > reach)) return;
                 DismantleSpan(by, dspan);
                 return;
             }
-            if (!Guid.TryParse(pkt.SpanId ?? "", out var sid) || Atlas.GetSpan(sid) is not { } span) return;
+            if (!Guid.TryParse(pkt.SpanId ?? "", out var sid) || Atlas.GetSpan(sid) is not { } span || !Ours(span)) return;
             if (pkt.SlatIndex < 0 || pkt.SlatIndex >= span.Stations) return;
 
             span.SampleSurface((pkt.SlatIndex + 0.5) / span.Stations, 0, out var at, out _, out _);
             var eye = by.Entity.Pos.XYZ.AddCopy(0, 1.5, 0);
             if (at.DistanceTo(eye) > Math.Min(by.WorldData.PickingRange, Reach) + 2.5) return;
+            if (!MayWork(by, span)) return;
 
             var slot = by.InventoryManager.ActiveHotbarSlot;
             if (pkt.What == BridgeAct.ToggleLantern)
@@ -1025,14 +1139,18 @@ namespace BridgeWerks
             {
                 if (span.Spec.Style == SpanStyle.VBridge || !span.Planks[pkt.SlatIndex]) return;
                 if (slot?.Itemstack?.Collectible?.GetTool(slot) != EnumTool.Axe) return;
+                var meta = DeckOf(by, span, at);
+                if (pkt.SlatIndex >= span.Stations || !span.Planks[pkt.SlatIndex]) return;
+                var lot = meta.LotAt(pkt.SlatIndex, span.Planks);
+                meta.Lift(pkt.SlatIndex);
+                span.Note = meta.Pack();
                 Atlas.SetSpanSlat(span.Id, pkt.SlatIndex, false);
+                if (span.Planks.Contains(true)) Atlas.SetSpanSlatMass(span.Id, meta.MeanKg(span.Planks));
                 if (by.WorldData.CurrentGameMode != EnumGameMode.Creative)
                 {
                     slot.Itemstack.Collectible.DamageItem(sapi.World, by.Entity, slot);
                     slot.MarkDirty();
-                    var meta = SpanMeta.Unpack(span.Note);
-                    if (!string.IsNullOrEmpty(meta.DeckItemCode))
-                        GiveBackItem(by, meta.DeckItemCode, Math.Max(1, meta.ItemsPerSlat), at);
+                    if (lot != null) GiveBackItem(by, lot.Item, Math.Max(1, lot.Per), at);
                 }
                 Sound("block/planks", at, 16, 0.8f);
                 Tell(by, "slat-removed", span.Planks.Count(p => p), span.Stations);
@@ -1041,27 +1159,38 @@ namespace BridgeWerks
 
         // ------------------------------------------------------------ 6. Strain Audio & Physics Events
 
+        /// <summary>From this share of its strength on a bridge creaks, and from the second on single strands part.</summary>
+        public const double Creaks = .7, Parts = .9;
+
         void ServerTick(float dt)
         {
             if (Atlas == null) return;
             long now = sapi.World.ElapsedMilliseconds;
+            foreach (var sp in Atlas.Spans.ToList()) LookAfter(sp);
+            if (watched.Count > Atlas.Spans.Count) foreach (var id in watched.Keys.Where(k => Atlas.GetSpan(k) == null).ToList()) { watched.Remove(id); lastCreakMs.Remove(id); }
             foreach (var sp in Atlas.Spans)
             {
-                if (sp.State != SpanState.Intact || sp.Strain < 0.62) continue;
-                if (lastCreakMs.TryGetValue(sp.Id, out long prev) && now - prev < (sp.Strain > 0.85 ? 700 : 1600)) continue;
+                if (sp.State != SpanState.Intact || sp.Strain < Creaks) continue;
+                if (lastCreakMs.TryGetValue(sp.Id, out long prev) && now - prev < (sp.Strain > Parts ? 600 : 1600)) continue;
                 lastCreakMs[sp.Id] = now;
                 var pts = sp.LeftPoints;
-                var mid = pts[pts.Count / 2];
-                Sound("block/woodcreak_1", mid, 24, 0.85f + (float)Math.Min(0.4, (sp.Strain - 0.6) * 0.9));
+                Sound("block/woodcreak_1", pts[pts.Count / 2], 24, 0.85f + (float)Math.Min(0.4, (sp.Strain - 0.6) * 0.9));
+                // The pull is hardest at the posts, so that is where the first strands part.
+                if (sp.Strain > Parts) Sound(sp.Spec.Cable?.Chain == true ? "effect/anvilhit1" : "effect/roperip", sapi.World.Rand.Next(2) == 0 ? pts[0] : pts[^1], 24, 1.5f, .35f);
             }
-            // Cancel preview if player put away their RopeWerks coil
+            // A begun rope stays begun while a coil of it is in the hotbar and nobody walks off with it. So the post on the other side can be set with the rope in tow.
             foreach (var uid in activeStringing.Keys.ToList())
             {
-                if (sapi.World.PlayerByUid(uid) is not IServerPlayer sp || sp.InventoryManager?.ActiveHotbarSlot?.Itemstack?.Collectible is not ItemCoil)
+                string of = activeStringing[uid].CoilCode;
+                if (sapi.World.PlayerByUid(uid) is not IServerPlayer sp || sp.InventoryManager?.GetHotbarInventory()?.Any(s => s?.Itemstack?.Collectible is ItemCoil c && c.Code.ToString() == of) != true || sp.Entity == null || sp.Entity.Pos.XYZ.DistanceTo(activeStringing[uid].WorldA) > 300)
                 {
                     activeStringing.Remove(uid);
                     if (sapi.World.PlayerByUid(uid) is IServerPlayer online) SendPreview(online, null);
                 }
+                else if (!StillTied(activeStringing[uid])) { activeStringing.Remove(uid); SendPreview(sp, null); Tell(sp, "cancelled"); }
+                // The second post is often set after the rope was begun. It is looked for while that bank is in sight, because at the end of a long way over it may not be.
+                else if (activeStringing[uid] is { PairedA: null } alone && Loaded(alone.AnchorA) && SecondPost(sp, alone.AnchorA) != null) { PairUp(sp, alone); SendPreview(sp, alone); }
+                else if (activeStringing[uid] is { EndAL.Tie: RopeTie.Body } adrift && WorldOf(adrift.EndAL).DistanceTo(adrift.WorldA) > .25) SendPreview(sp, adrift);
             }
         }
 
@@ -1077,6 +1206,8 @@ namespace BridgeWerks
         {
             var pts = rightSide ? sp.RightPoints : sp.LeftPoints;
             var mid = pts[pts.Count / 2];
+            // Coiled up and not cut: then the whole bridge comes down, and not only a quarter of a second later.
+            if ((rightSide ? sp.RightRopeId : sp.LeftRopeId) == Guid.Empty) { sapi.Event.EnqueueMainThreadTask(() => { if (Atlas.GetSpan(sp.Id) is { } there) LookAfter(there); }, "bridgewerks-cable"); return; }
             Sound(sp.Spec.Cable?.Chain == true ? "effect/anvilhit1" : "effect/roperip", mid, 32);
         }
 
