@@ -175,6 +175,31 @@ namespace BridgeWerks
             var first = One(post); return beside == null || first == null ? first : One(beside) is { } second ? Math.Min(first.Value, second) : null;
         }
 
+        /// <summary>
+        /// The bridge the crosshair is on, or no bridge when it is on another rope, and whether it is on a knot. Nothing behind a block counts, and no bridge behind another rope.
+        /// With something in the hand only the knots of a bridge count.
+        /// </summary>
+        (ISpan Bridge, bool Knot) InView(EntityPlayer me, BlockSelection bsel, bool emptyHand)
+        {
+            var eye = me.Pos.XYZ.AddCopy(me.LocalEyePos.X, me.LocalEyePos.Y, me.LocalEyePos.Z);
+            var view = me.Pos.GetViewVector();
+            var look = new Vec3d(view.X, view.Y, view.Z);
+            double best = Math.Min(BridgeSystem.Reach, capi.World.Player.WorldData.PickingRange);
+            if (bsel is { Position: { } wall, HitPosition: { } h } && !atlas.TryFindAboard(wall, out _, out _)) best = Math.Min(best, new Vec3d(wall.X + h.X, wall.InternalY + h.Y, wall.Z + h.Z).DistanceTo(eye) + .35);
+            ISpan span = null;
+            if (emptyHand) foreach (var sp in atlas.Spans) if (sp.Nearest(eye, look, best, out _, out _, out double away)) { best = away; span = sp; }
+            IRope hit = null; double hitAlong = 0, close = 1;
+            foreach (var rope in atlas.Ropes)
+            {
+                if (!rope.Nearest(eye, look, best, out double along, out double near, out double beside)) continue;
+                double wide = Math.Max(rope.Spec.Thickness / 2 + .05, along < .35 || along > rope.Length - .35 ? .25 : 0) + near * .025;
+                if (beside / wide < close) (close, hit, hitAlong) = (beside / wide, rope, along);
+            }
+            if (hit == null) return (span, false);
+            bool knot = hitAlong < .6 || hitAlong > hit.Length - .6;
+            return (emptyHand || knot ? atlas.Spans.FirstOrDefault(sp => sp.LeftRopeId == hit.Id || sp.RightRopeId == hit.Id) : null, knot);
+        }
+
         void OnMouseDown(MouseEvent e)
         {
             if (e.Handled || e.Button != EnumMouseButton.Right || capi.World?.Player?.Entity is not { } me || atlas == null) return;
@@ -209,7 +234,9 @@ namespace BridgeWerks
                     return;
                 }
                 // Where no bridge hangs, an empty hand is for the rope that is tied here: take hold of it and climb across.
-                if (stack == null && (BridgeSystem.FindSpansAt(atlas, bp).Any() || ctrl && BridgeSystem.RopesAt(atlas, capi.World, bp).Any()))
+                // With Ctrl on the knot of another rope it is that one, and RopeWerks coils it up.
+                bool other = stack == null && ctrl && InView(me, bsel, true) is { Bridge: null, Knot: true };
+                if (stack == null && !other && (BridgeSystem.FindSpansAt(atlas, bp).Any() || ctrl && BridgeSystem.RopesAt(atlas, capi.World, bp).Any()))
                 {
                     e.Handled = true;
                     net.SendPacket(new BridgeActPacket
@@ -223,31 +250,13 @@ namespace BridgeWerks
             }
 
             // 2. Protect bridge backing cables from accidental RopeWerks single-cable CoilUp: Ctrl+RMB on any span routes to clean bridge dismantle!
-            // With something in the hand only at the knots, where RopeWerks would coil up a single cable. Nothing behind a block counts, and no bridge behind another rope.
+            // With something in the hand only at the knots, where RopeWerks would coil up a single cable.
             bool ctrlKey = capi.Input.KeyboardKeyStateRaw[(int)GlKeys.ControlLeft] || capi.Input.KeyboardKeyStateRaw[(int)GlKeys.ControlRight] || capi.Input.KeyboardKeyState[(int)GlKeys.ControlLeft] || capi.Input.KeyboardKeyState[(int)GlKeys.ControlRight];
-            if (stack == null ? ctrl : ctrlKey && aimedSpan == null)
+            if ((stack == null ? ctrl : ctrlKey && aimedSpan == null) && InView(me, bsel, stack == null).Bridge is { } hitSpan)
             {
-                var eye = me.Pos.XYZ.AddCopy(me.LocalEyePos.X, me.LocalEyePos.Y, me.LocalEyePos.Z);
-                var view = me.Pos.GetViewVector();
-                var look = new Vec3d(view.X, view.Y, view.Z);
-                double best = Math.Min(BridgeSystem.Reach, capi.World.Player.WorldData.PickingRange);
-                if (bsel is { Position: { } wall, HitPosition: { } h } && !atlas.TryFindAboard(wall, out _, out _)) best = Math.Min(best, new Vec3d(wall.X + h.X, wall.InternalY + h.Y, wall.Z + h.Z).DistanceTo(eye) + .35);
-                ISpan hitSpan = null;
-                if (stack == null) foreach (var sp in atlas.Spans) if (sp.Nearest(eye, look, best, out _, out _, out double away)) { best = away; hitSpan = sp; }
-                IRope hit = null; double hitAlong = 0, close = 1;
-                foreach (var rope in atlas.Ropes)
-                {
-                    if (!rope.Nearest(eye, look, best, out double along, out double near, out double beside)) continue;
-                    double wide = Math.Max(rope.Spec.Thickness / 2 + .05, along < .35 || along > rope.Length - .35 ? .25 : 0) + near * .025;
-                    if (beside / wide < close) (close, hit, hitAlong) = (beside / wide, rope, along);
-                }
-                if (hit != null) hitSpan = stack == null || hitAlong < .6 || hitAlong > hit.Length - .6 ? atlas.Spans.FirstOrDefault(sp => sp.LeftRopeId == hit.Id || sp.RightRopeId == hit.Id) : null;
-                if (hitSpan != null)
-                {
-                    e.Handled = true;
-                    net.SendPacket(new BridgeActPacket { What = BridgeAct.SpanDismantle, SpanId = hitSpan.Id.ToString("N") });
-                    return;
-                }
+                e.Handled = true;
+                net.SendPacket(new BridgeActPacket { What = BridgeAct.SpanDismantle, SpanId = hitSpan.Id.ToString("N") });
+                return;
             }
 
             // 3. Piece-by-piece deck placement, axe prying, or deck-edge lantern hanging/taking
