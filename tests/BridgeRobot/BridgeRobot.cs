@@ -268,12 +268,22 @@ namespace BridgeRobot
             Check("uphill, four blocks on twelve", s19 is { State: SpanState.Intact } && SpanMeta.Unpack(s19.Note).Stepped, $"{(s19 == null ? p19.Last : "cleats on the planks " + SpanMeta.Unpack(s19.Note).Stepped)}");
 
             // --- lanes 24 to 27: towers. The same twenty blocks and the same load with low ones and high ones, one whose saddles are taken away, and one on pillars of hay
+            static double BrinkOf(ISpan s, BlockPos post)
+            {
+                var (l, r) = (s.LeftPoints, s.RightPoints); int n = l.Count - 1; Vec3d Mid(int i) => (l[i] + r[i]) * .5; var foot = new Vec3d(post.X + .5, post.InternalY, post.Z + .5); bool back = Mid(n).DistanceTo(foot) < Mid(0).DistanceTo(foot);
+                for (int i = 0; i < n; i++) { var (a, b) = back ? (Mid(n - i), Mid(n - i - 1)) : (Mid(i), Mid(i + 1)); double from = GameMath.Sqrt((a.X - foot.X) * (a.X - foot.X) + (a.Z - foot.Z) * (a.Z - foot.Z)), to = GameMath.Sqrt((b.X - foot.X) * (b.X - foot.X) + (b.Z - foot.Z) * (b.Z - foot.Z)); if (to >= .5) return a.Y + (b.Y - a.Y) * (.5 - from) / (to - from) + .06 - foot.Y; }
+                return 99;
+            }
             ISpan Towers(int lane, int high, string pillar, double kg)
             {
                 Posts(lane, 20); foreach (var p in new[] { A(lane), B(lane, 20) }) { for (int i = 1; i < high; i++) Set(pillar, p.AddCopy(0, i, 0)); Set("bridgewerks:saddle-east", p.AddCopy(0, high, 0)); }
                 var who = New(Coil("flax", 50), Stack("game:plank-oak", 64)); var s = String(who, lane, 20); if (s != null) { Feed(who, A(lane), s, "game:plank"); if (kg > 0) Load(s, kg); } return s;
             }
             var s24 = Towers(24, 4, "game:log-placed-oak-ud", 800); var s25 = Towers(25, 12, "game:log-placed-oak-ud", 800); var s26 = Towers(26, 5, "game:log-placed-oak-ud", 0); var s27 = Towers(27, 10, "game:hay-normal-ud", 1500);
+            { // Where the bank ends, half a block from the knots, feet have to get onto the deck from the ground. Atlas Core lifts them by at most .77. Whoever is not lifted walks on under the deck and falls.
+              yield return 3; var high = new List<(string What, double Up)>(); void Brink(string what, ISpan s, BlockPos post) { if (s == null) high.Add((what, 99)); else high.Add((what, BrinkOf(s, post))); }
+              Brink("sagging", s15, A(15)); Brink("sagging, other bank", s15, B(15, 12)); Brink("pulled tight", s14, A(14)); Brink("uphill, from below", s19, A(19)); Brink("towers of 5, no deck yet", s2, A(2)); Brink("towers of 4", s24, A(24)); Brink("towers of 4, other bank", s24, B(24, 20)); Brink("towers of 12", s25, A(25)); Brink("towers of 5", s26, A(26));
+              Check("one gets onto every bridge without a jump", high.All(h => h.Up < .765) && high.Where(h => h.What.StartsWith("towers")).All(h => h.Up is > .3 and < .66), $"above the ground where the bank ends: {string.Join(", ", high.Select(h => FormattableString.Invariant($"{h.What} {h.Up:0.00}")))}"); }
 
             // --- lanes 28 to 30: nobody gets more out of a bridge than they put in
             { Posts(28, 10); var p = New(Coil("flax", 12)); String(p, 28, 10); var hung = atlas.Ropes.FirstOrDefault(r => r.A.Cell != null && r.A.Cell.Equals(A(28))); if (hung != null) { atlas.RemoveRope(hung.Id); p.Bar.First(x => x.Empty).Itemstack = Coil("flax", hung.Full); }
@@ -338,7 +348,7 @@ namespace BridgeRobot
               int cx = ((ox + 160) >> 5) + 1, z = oz + 57 * Lane; bool there = false; sapi.WorldManager.LoadChunkColumnPriority(cx, (z - 1) >> 5, cx + 1, (z + 3) >> 5, new ChunkLoadOptions { KeepLoaded = true, OnLoaded = () => there = true }); for (int i = 0; i < 300 && !there; i++) yield return .1;
               BlockPos here = new(cx * 32 + 2, oy, z, 0), over = new(cx * 32 + 36, oy, z, 0); foreach (var q in new[] { here, here.AddCopy(0, 0, 2), over, over.AddCopy(0, 0, 2) }) { Set("game:rock-granite", q.AddCopy(0, -1, 0)); Set("bridgewerks:anchor-east", q); Set("bridgewerks:saddle-east", q.AddCopy(0, 5, 0)); }
               var p = New(Coil("flax", 90)); Coils(p, here); for (int c = (z - 1) >> 5; c <= (z + 3) >> 5; c++) sapi.WorldManager.UnloadChunkColumn(cx, c); bool gone = sapi.World.BlockAccessor.GetChunkAtBlockPos(here) == null; Coils(p, over); var s = SpanAt(over);
-              Check("a long bridge keeps both posts and both towers of a bank that is out of sight", there && gone && s is { Spec: { Style: SpanStyle.Suspension, Width: > 1.9 } }, $"{(gone ? "the first bank is not loaded" : "the first bank stayed loaded, so this shows nothing")}; {(s == null ? "no bridge, told: " + p.Last : $"{s.Spec.Style}, {s.Spec.Width:0.0} wide, {s.Length:0.0} long")}"); if (s != null) atlas.RemoveSpan(s.Id); }
+              Check("a long bridge keeps both posts and both towers of a bank that is out of sight", there && gone && s is { Spec: { Style: SpanStyle.Suspension, Width: > 1.9 } } && BrinkOf(s, over) is > .3 and < .66, $"{(gone ? "the first bank is not loaded" : "the first bank stayed loaded, so this shows nothing")}; {(s == null ? "no bridge, told: " + p.Last : $"{s.Spec.Style}, {s.Spec.Width:0.0} wide, {s.Length:0.0} long, its deck {BrinkOf(s, over):0.00} above the ground where the bank ends")}"); if (s != null) atlas.RemoveSpan(s.Id); }
 
             // --- lane 31: what the post promises. A load that comes little by little up to a tenth less than that, it holds. With a quarter more it breaks
             Posts(31, 10); var p31 = New(Coil("reed", 24), Stack("game:plank-oak", 40)); var s31 = String(p31, 31, 10); Feed(p31, A(31), s31, "game:plank"); double says = Rigger.Limit(s31, SpanMeta.Unpack(s31.Note)); var on31 = Load(s31, says * .1);
