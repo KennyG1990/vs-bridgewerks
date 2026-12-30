@@ -144,7 +144,7 @@ namespace BridgeHands
         string Hint => string.Join(" | ", capi.Gui.OpenedGuis.Where(g => g.GetType().Name is "BridgeHint" or "RopeHint").Select(g => AccessTools.Property(g.GetType(), "Shown").GetValue(g)));
         string Aim => capi.World.Player.CurrentBlockSelection?.Block?.Code?.ToString() ?? "nothing";
         float Health() => Me.WatchedAttributes.GetTreeAttribute("health")?.GetFloat("currenthealth") ?? 0;
-        string Post(BlockPos p) { var sb = new StringBuilder(); capi.World.BlockAccessor.GetBlockEntity(p)?.GetBlockInfo(capi.World.Player, sb); return sb.ToString().Trim(); }
+        string Post(BlockPos p) { var sb = new StringBuilder(); capi.World.BlockAccessor.GetBlockEntity(p)?.GetBlockInfo(capi.World.Player, sb); return string.Join(" / ", sb.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)); }
         double Rope => capi.World.Player.InventoryManager.GetHotbarInventory().Concat(capi.World.Player.InventoryManager.GetOwnInventory(GlobalConstants.backpackInvClassName)).Where(s => s.Itemstack?.Collectible is ItemCoil).Sum(s => ItemCoil.LengthOf(s.Itemstack));
         int Count(string start) => capi.World.Player.InventoryManager.GetHotbarInventory().Concat(capi.World.Player.InventoryManager.GetOwnInventory(GlobalConstants.backpackInvClassName)).Where(s => s.Itemstack?.Collectible.Code.ToString().StartsWith(start) == true).Sum(s => s.StackSize);
 
@@ -168,15 +168,15 @@ namespace BridgeHands
                 var c = Yard.Sapi.World.Calendar; c.Add((float)GameMath.Mod(11 - c.HourOfDay, c.HoursPerDay));
             })) yield return w;
             // Nobody is put on ground that their game has not received yet: they would fall through it.
-            bool Stands() => Math.Abs(Me.Pos.X - x0 + 1.7) < 1 && Math.Abs(Me.Pos.Y - top - 1) < .3 && Me.OnGround; bool Ground() { foreach (int x in new[] { -3, -2, -1, 0, wide, wide + 2 }) if (capi.World.BlockAccessor.GetBlock(new BlockPos(x0 + x, top, z0, 0)).Id == 0) return false; return true; }
+            bool Stands() => Math.Abs(Me.Pos.X - x0 + 1.7) < 1 && Math.Abs(Me.Pos.Z - z0 - .5) < 1 && Math.Abs(Me.Pos.Y - top - 1) < .3 && Me.OnGround; bool Ground() { foreach (int x in new[] { -3, -2, -1, 0, wide, wide + 2 }) if (capi.World.BlockAccessor.GetBlock(new BlockPos(x0 + x, top, z0, 0)).Id == 0) return false; return true; }
             for (int turn = 0; turn < 6 && !Stands(); turn++)
             {
                 // First high above the place, held in the air, until the ground is there.
                 foreach (var w in Server(() => Yard.Player.Entity.TeleportToDouble(x0 - 1.7, top + (Ground() ? 1.1 : 3), z0 + .5))) yield return w;
                 for (int i = 0; i < 300 && !Ground(); i++) { Me.Pos.Motion.Set(0, 0, 0); Me.Pos.SetPos(x0 - 1.7, top + 3, z0 + .5); yield return .05; }
-                for (int i = 0; i < 50 && !Stands(); i++) yield return .1; if (!Stands()) Log($"  not on the bank yet: {Me.Pos.X - x0:0.0} along, {Me.Pos.Y - top - 1:0.0} high, the ground is {(Ground() ? "there" : "not there")}");
+                for (int i = 0; i < 50 && !Stands(); i++) yield return .1; if (!Stands()) Log($"  not on the bank yet: {Me.Pos.X - x0:0.0} along, {Me.Pos.Z - z0:0.0} across, {Me.Pos.Y - top - 1:0.0} high, the ground is {(Ground() ? "there" : "not there")}");
             }
-            if (!Stands()) throw new Exception("the player does not get onto the bank"); foreach (var w in Server(() => Yard.Player.Entity.GetBehavior<EntityBehaviorHealth>().Health = 15)) yield return w; yield return .8; if (!Stands()) throw new Exception($"the player does not stay on the bank: {Me.Pos.X - x0:0.0} along, {Me.Pos.Y - top - 1:0.0} high");
+            if (!Stands()) throw new Exception("the player does not get onto the bank"); foreach (var w in Server(() => Yard.Player.Entity.GetBehavior<EntityBehaviorHealth>().Health = 15)) yield return w; yield return .8; if (!Stands()) throw new Exception($"the player does not stay on the bank: {Me.Pos.X - x0:0.0} along, {Me.Pos.Z - z0:0.0} across, {Me.Pos.Y - top - 1:0.0} high");
         }
 
         /// <summary>A post at the edge of the bank, set with a click on the ground.</summary>
@@ -192,7 +192,7 @@ namespace BridgeHands
         {
             foreach (var w in SetPost(West, posts)) yield return w; foreach (var w in Take(coil)) yield return w; foreach (var w in OnPost(West)) yield return w; string start = Hint; foreach (var w in Round(true)) yield return w; Look(P(1, .5, 1.2)); yield return .3; Log($"on the way over it says: {Hint} (at first: {start})"); if (shot != null) foreach (var w in Shot(shot + "-line", true)) yield return w;
             // the other post is set while the line is held. A player puts the rope away for that, or not?
-            foreach (var w in SetPost(East, posts)) yield return w; foreach (var w in Take(coil)) yield return w; bool kept = Hint.Contains("needs"); Log($"with the coil back in the hand: {(Hint == "" ? "nothing" : Hint)}");
+            foreach (var w in SetPost(East, posts)) yield return w; foreach (var w in Take(coil)) yield return w; bool kept = Hint.Contains("One cable takes"); Log($"with the coil back in the hand: {(Hint == "" ? "nothing" : Hint)}");
             if (!kept) { Log($"  the line was lost while the post was set, so it is begun again from this side"); foreach (var w in OnPost(East)) yield return w; foreach (var w in Round(false)) yield return w; foreach (var w in OnPost(West, with)) yield return w; }
             else foreach (var w in OnPost(East, with)) yield return w;
             for (int i = 0; i < 30 && Bridge == null; i++) yield return .1;
@@ -305,14 +305,14 @@ namespace BridgeHands
             Check("the sheep comes along to the other bank", At().X > x0 + gap && At().Y > top + .8, $"it stands at {At().X - x0:0.0} of {gap}, {At().Y - top - 1:0.00} high, lowest {lowest:0.00} on the way, at most {far:0.0} behind, {100 * strain:0} % of the rope used"); Look(At().Add(0, .5, 0)); foreach (var w in Shot("l2-on-the-other-bank")) yield return w; foreach (var w in Server(() => sheep.Die(EnumDespawnReason.Removed))) yield return w;
         }
 
-        /// <summary>Pulled tight and paved with stone, on reed rope: more than it bears.</summary>
+        /// <summary>Reed rope pulled tight and paved with stone. Over ten blocks it bears that, with 70 % of its strength, because it stretches and hangs deeper. Over 24 blocks it is too much from about twenty bays on.</summary>
         IEnumerable<double> Snap()
         {
-            foreach (var w in Site(4, 10)) yield return w; foreach (var w in Give(("bridgewerks:anchor-north", 2), ("ropewerks:coil-reed*30", 1), ("game:stonebricks-granite", 32), (null, 0))) yield return w; foreach (var w in StringIt(0, 1)) yield return w; var b = Bridge; if (b == null) { Check("a bridge to overload", false, $"{told.LastOrDefault()}"); yield break; } bool east = Me.Pos.X > x0 + gap / 2.0; var post = east ? East : West;
-            foreach (var w in Take(9)) yield return w; int pulls = 0; for (; pulls < 25 && !told.LastOrDefault("").Contains("tighter than"); pulls++) foreach (var w in OnPost(post)) yield return w; b = Bridge; Log($"pulled {pulls} times, {b.Length:0.00} blocks of rope over {gap}");
+            foreach (var w in Site(4, 24)) yield return w; foreach (var w in Give(("bridgewerks:anchor-north", 2), ("ropewerks:coil-reed*30", 1), ("game:stonebricks-granite", 40), ("ropewerks:coil-reed*30", 1))) yield return w; foreach (var w in StringIt(0, 1)) yield return w; var b = Bridge; if (b == null) { Check("a bridge to overload", false, $"{told.LastOrDefault()}"); yield break; } bool east = Me.Pos.X > x0 + gap / 2.0; var post = east ? East : West;
+            foreach (var w in Take(9)) yield return w; int pulls = 0; for (; pulls < 25 && !told.LastOrDefault("").Contains("any tighter"); pulls++) foreach (var w in OnPost(post)) yield return w; b = Bridge; Log($"pulled {pulls} times, {b.Length:0.00} blocks of rope over {gap}");
             var heard = new List<string>(); int bays = 0; double used = 0; float hp = Health(); foreach (var w in Take(2)) yield return w;
-            for (int k = 0; k < 16 && Bridge is { State: SpanState.Intact } s; k++) { used = Math.Max(used, s.Strain); bays = s.Planks.Count(p => p); foreach (var w in OnPost(post)) yield return w; yield return .3; Log($"  {bays} bays of stone: {Post(post)}"); if (bays == 5) foreach (var w in Shot("s1-stone-on-reed", true)) yield return w; }
-            yield return .4; foreach (var w in Shot("s2-it-goes", true)) yield return w; yield return 2.5; b = Bridge ?? Seen.Spans.FirstOrDefault(); Check("stone on tight reed rope is too much", Bridge?.State != SpanState.Intact && bays >= 3, $"held {bays} bays, broke with the next; {b?.State}, told: {told.LastOrDefault()}"); foreach (var w in Way(P(east ? gap + 3 : -2, -4))) yield return w; Look(P(5, .5, -3)); foreach (var w in Shot("s3-what-is-left", true)) yield return w;
+            for (int k = 0; k < 26 && Bridge is { State: SpanState.Intact } s; k++) { used = Math.Max(used, s.Strain); bays = s.Planks.Count(p => p); foreach (var w in OnPost(post)) yield return w; yield return .3; Log($"  {bays} bays of stone, {100 * s.Strain:0} % used: {Post(post)}"); if (bays == 5) foreach (var w in Shot("s1-stone-on-reed", true)) yield return w; }
+            yield return .4; foreach (var w in Shot("s2-it-goes", true)) yield return w; yield return 2.5; b = Bridge ?? Seen.Spans.FirstOrDefault(); Check("stone on tight reed rope is too much", Bridge?.State != SpanState.Intact && bays is >= 14 and < 25, $"held {bays} bays with {100 * used:0} % used, broke with the next; {b?.State}, told: {told.LastOrDefault()}"); foreach (var w in Way(P(east ? gap + 3 : -2, -4))) yield return w; Look(P(5, .5, -3)); foreach (var w in Shot("s3-what-is-left", true)) yield return w;
         }
 
         /// <summary>A knife on one cable, then on the other; then up what hangs down, and the rest taken home.</summary>
