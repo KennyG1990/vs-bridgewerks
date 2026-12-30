@@ -70,6 +70,7 @@ in kilograms and blocks, with the load in the middle. A bridge of 20 blocks that
 - **Twice as deep, half the pull.** A flat bridge is comfortable and weak.
 - **Tall towers make a suspension bridge strong.** Its sag is that of the main cable, from the saddles down to a little above the deck, at least a tenth and at most a third of the distance. Towers of 12 instead of 4 blocks over a gap of 20 halve the pull. Under low towers the deck hangs shallower and bears less than without them. Every post needs a saddle over it: its own, or one that both can reach.
 - **What moves pulls harder than what stands still.** A rope bridge bears half of its load when it runs over or lands on the deck at once, and the post tells both numbers. A suspension bridge does not mind, its hangers let the deck gather no speed.
+- **People and animals weigh on it,** walking by themselves or on a rope. A ridden animal does not yet, and sleds and carts fall through: do not drive one over.
 - **Wind pulls as well,** hardest from the side and at a long, weak bridge: a storm can take half of what 20 blocks of reed rope bear. The post counts it, and whoever is on the bridge already.
 - **Hang it square.** A bridge whose two pairs of posts do not face each other squarely bears less, and when one post stands further back than the one beside it, one rope carries nearly everything. The post tells how much is left. On single posts it always hangs square.
 - **Knots cost a third of a rope, spliced ends next to nothing, chain nothing at all.** A bridge is as strong as the coil says.
