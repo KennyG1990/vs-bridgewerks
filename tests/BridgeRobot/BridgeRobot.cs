@@ -337,7 +337,8 @@ namespace BridgeRobot
             var kinds = mine.Select(b => Kind(b.Code)).Distinct().ToList(); var without = kinds.Where(k => !made.Any(r => Kind(r.Output.Code) == k)).ToList();
             var odd = new List<string>(); foreach (var r in made) foreach (var g in r.ResolvedIngredients ?? Array.Empty<CraftingRecipeIngredient>()) if (g?.Code != null && !(g.Type == EnumItemClass.Item ? sapi.World.Items.Any(i => i?.Code != null && WildcardUtil.Match(g.Code, i.Code)) : sapi.World.Blocks.Any(b => b?.Code != null && WildcardUtil.Match(g.Code, b.Code)))) odd.Add($"{r.Output.Code.Path} needs {g.Code}");
             Check("every block has a recipe of things that exist", kinds.Count > 0 && without.Count == 0 && odd.Count == 0, $"{kinds.Count} kinds, {made.Count} recipes; without one: {string.Join(" ", without)}; missing: {string.Join("; ", odd.Distinct().Take(6))}");
-            string page = Lang.GetL("en", "bridgewerks:handbook-text"); Check("the handbook page is there", page.Length > 200, $"{page.Length} letters");
+            string page = Lang.GetL("en", "bridgewerks:handbook-text"); var links = System.Text.RegularExpressions.Regex.Matches(page, "handbook://block-([^\"]+)").Select(m => m.Groups[1].Value).ToList(); var nowhere = links.Where(l => sapi.World.GetBlock(new AssetLocation(l)) == null).ToList();
+            Check("the handbook page is there, and its links lead somewhere", page.Length > 200 && nowhere.Count == 0, $"{page.Length} letters, {links.Count} links, wrong: {string.Join(" ", nowhere)}");
         }
     }
 }
