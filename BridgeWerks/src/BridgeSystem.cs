@@ -41,6 +41,8 @@ namespace BridgeWerks
         [ProtoMember(9)] public double Breaks;
         [ProtoMember(10)] public double Stretch;
         [ProtoMember(11)] public double KgPerBlock;
+        /// <summary>A bridge at the first post hangs on one of its ropes, and so many blocks of this one go in the place of the other.</summary>
+        [ProtoMember(12)] public double Mends;
     }
 
     /// <summary>Server & shared BridgeWerks controller: diegetic coil stringing (with multi-coil auto-splicing), grand suspension towers & backstays, piece-by-piece + anchor-feed decking, deck lanterns, tuning, repair, audio, and safe dismantle.</summary>
@@ -391,6 +393,7 @@ namespace BridgeWerks
                 CoilLength = sess.CoilLength,
                 Texture = sess.Texture,
                 HasSecondCablePending = hasPending,
+                Mends = Atlas.Spans.FirstOrDefault(s => Torn(s) && Whole(s) is var (x, y) && (On(x, sess.AnchorA, sess.PairedA) || On(y, sess.AnchorA, sess.PairedA))) is { } hurt ? PerSide(hurt, SpanMeta.Unpack(hurt.Note)) : 0,
                 Breaks = sess.Cable.Breaks, Stretch = sess.Cable.Stretch, KgPerBlock = sess.Cable.KgPerBlock
             }, p);
         }
@@ -431,8 +434,59 @@ namespace BridgeWerks
         /// <summary>The ropes between two banks with one or two posts each. It does not matter which of the posts they are tied to.</summary>
         List<IRope> RopesBetween(BlockPos a, BlockPos a2, BlockPos b, BlockPos b2)
         {
-            bool On(RopeEnd e, BlockPos p, BlockPos q) => TiedTo(e, p, Atlas) || q != null && TiedTo(e, q, Atlas);
             return RopesAt(Atlas, sapi.World, a).Concat(RopesAt(Atlas, sapi.World, a2)).Where(r => On(r.A, a, a2) && On(r.B, b, b2) || On(r.A, b, b2) && On(r.B, a, a2)).DistinctBy(r => r.Id).ToList();
+        }
+
+        bool On(RopeEnd e, BlockPos p, BlockPos q) => TiedTo(e, p, Atlas) || q != null && TiedTo(e, q, Atlas);
+
+        // ------------------------------------------------------------ A new rope for one that tore
+
+        static bool Torn(ISpan s) => Ours(s) && s.State is SpanState.LeftCut or SpanState.RightCut;
+
+        /// <summary>The ends of the rope that a torn bridge still hangs on. The torn one may have come off its post, so this one tells where the bridge is.</summary>
+        static (RopeEnd A, RopeEnd B) Whole(ISpan s) => s.State == SpanState.LeftCut ? (s.ARight, s.BRight) : (s.ALeft, s.BLeft);
+
+        /// <summary>How much rope was strung on each side.</summary>
+        static double PerSide(ISpan s, SpanMeta meta) => Math.Round(meta.CoilBlocksPerSide > 0 ? meta.CoilBlocksPerSide : s.Length, 1);
+
+        /// <summary>The posts at end A and at end B of a torn bridge, if it hangs between these two banks. It does not matter from which side somebody comes.</summary>
+        (BlockPos[] A, BlockPos[] B)? Between(ISpan s, BlockPos a, BlockPos a2, BlockPos b, BlockPos b2)
+        {
+            if (!Torn(s)) return null;
+            var (x, y) = Whole(s);
+            return On(x, a, a2) && On(y, b, b2) ? (new[] { a, a2 }, new[] { b, b2 }) : On(x, b, b2) && On(y, a, a2) ? (new[] { b, b2 }, new[] { a, a2 }) : null;
+        }
+
+        /// <summary>Puts a new rope in the place of the torn one. The deck comes level by itself. The old rope comes back in two pieces, or whole when it only came off its post.</summary>
+        bool Mend(IServerPlayer by, ItemSlot slot, ItemCoil coil, int strands, bool spliced, double carried, ISpan span, (BlockPos[] A, BlockPos[] B) posts)
+        {
+            var meta = SpanMeta.Unpack(span.Note); double each = PerSide(span, meta); bool right = span.State == SpanState.RightCut;
+            if (meta.CoilCode != coil.Code.ToString() || meta.CoilStrands != strands || meta.Spliced != spliced)
+            {
+                Err(by, "mend-other-rope", sapi.World.GetItem(new AssetLocation(meta.CoilCode ?? "")) is ItemCoil was ? was.GetHeldItemName(was.Roll(each, meta.CoilStrands, meta.Spliced)) : meta.CoilCode);
+                return false;
+            }
+            if (!MayWork(by, span)) return false;
+            if (by.WorldData.CurrentGameMode != EnumGameMode.Creative && carried + .05 < each) { Err(by, "too-short", carried.ToString("0.#"), each.ToString("0.#")); return false; }
+
+            // Where the knot was, or round the post beside the one of the other rope, if its own post had gone.
+            var (keepA, keepB) = Whole(span); var (oldA, oldB) = right ? (span.ARight, span.BRight) : (span.ALeft, span.BLeft);
+            RopeEnd Knot(RopeEnd old, RopeEnd other, BlockPos[] bank) => OnPost(old, Atlas, sapi.World) ? old : bank.FirstOrDefault(p => p != null && !TiedTo(other, p, Atlas)) is { } post ? AnchorEnd(post) : null;
+            if (Knot(oldA, keepA, posts.A) is not { } a || Knot(oldB, keepB, posts.B) is not { } b) { Err(by, "mend-post"); return false; }
+
+            bool cameOff = oldA.Tie == RopeTie.Loose || oldB.Tie == RopeTie.Loose; var gone = Atlas.GetRope(right ? span.RightRopeId : span.LeftRopeId);
+            int hooks = gone == null ? 0 : (HookOps.HasHook(gone, false) ? 1 : 0) + (HookOps.HasHook(gone, true) ? 1 : 0);
+            if (!Atlas.MendSpanCable(span.Id, right, a, b)) { Err(by, "no-bridge"); return false; }
+            TakenFrom(span);            // the new rope is the one that is watched now
+            meta.CoilBlocksPerSide = each + (ConsumeMatchingCoils(by, slot, coil, each, strands, spliced) - each) / 2;
+            span.Note = meta.Pack();
+            var feet = by.Entity.Pos.XYZ; double piece = cameOff ? each : Math.Round(each / 2, 1);
+            // A splice is made at both ends, and each piece of a torn rope has only one of them.
+            if (by.WorldData.CurrentGameMode != EnumGameMode.Creative) { GiveBackCoil(by, meta.CoilCode, piece, strands, spliced && cameOff, feet); GiveBackCoil(by, meta.CoilCode, each - piece, strands, false, feet); }
+            HookOps.GiveHooks(sapi.World, Atlas, by, hooks);
+            Sound("effect/ropestretch", WorldOf(b) ?? feet);
+            Tell(by, cameOff ? "mended-knot" : "mended", each.ToString("0.#"));
+            return true;
         }
 
         /// <summary>Two ropes carry one bridge when they are of the same kind, equally thick and made fast in the same way.</summary>
@@ -539,6 +593,14 @@ namespace BridgeWerks
             double chord = worldA2.DistanceTo(worldB);
             if (chord < 2.0) { Err(by, "too-close"); return true; }
 
+            // The bridge here has lost one of its two ropes: this one goes in its place.
+            var besideB = FindSiblingAnchor(by, sel.Position);
+            if (!sneak && Atlas.Spans.FirstOrDefault(s => Between(s, sess.AnchorA, sess.PairedA, sel.Position, besideB) != null) is { } torn)
+            {
+                if (Mend(by, slot, coil, strands, spliced, totalCoilLen, torn, Between(torn, sess.AnchorA, sess.PairedA, sel.Position, besideB).Value)) Arrived();
+                return true;
+            }
+
             // Dynamic procedural cable length (no arbitrary cap!): natural ~6% initial sag (auto-splices matching coils across inventory!)
             double neededOne = CableFor(chord);
             if (by.WorldData.CurrentGameMode != EnumGameMode.Creative && totalCoilLen + 0.05 < neededOne)
@@ -591,7 +653,7 @@ namespace BridgeWerks
                 return true;
             }
 
-            var sibB = FindSiblingAnchor(by, sel.Position);
+            var sibB = besideB;
             if (sibB != null && (sibB.Equals(sess.AnchorA) || sibB.Equals(sess.PairedA))) sibB = null;
             var lay = LayOut(sess.AnchorA, sess.PairedA, sel.Position, sibB, worldA2, worldB, sess.Width, sess.Saddles);
 

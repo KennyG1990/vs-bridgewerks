@@ -97,7 +97,7 @@ namespace BridgeWerks
                 double chord = pA.DistanceTo(pB);
                 double needOne = Math.Round(chord * 1.06 + 0.15, 1);
                 double needTwin = Math.Round(needOne * 2.0, 1);
-                hint.Say(Lang.Get("bridgewerks:hint-preview", chord.ToString("0.#"), needOne.ToString("0.#"), needTwin.ToString("0.#")) + "\n" + Outlook(pA, pB));
+                hint.Say(Lang.Get("bridgewerks:hint-preview", chord.ToString("0.#"), needOne.ToString("0.#"), needTwin.ToString("0.#")) + "\n" + (preview.Mends > 0 ? Lang.Get("bridgewerks:hint-mend", preview.Mends.ToString("0.#")) : Outlook(pA, pB)));
                 return;
             }
 
