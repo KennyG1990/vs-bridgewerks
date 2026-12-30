@@ -341,6 +341,18 @@ namespace BridgeWerks
             }
         }
 
+        /// <summary>Whether the post is still there that a rope was begun at. A place that is not loaded says nothing about that.</summary>
+        bool StillTied(StringingSession s) => WorldOf(s.EndAL) != null
+            && (sapi.World.BlockAccessor.GetChunkAtBlockPos(s.AnchorA) == null || sapi.World.BlockAccessor.GetBlock(s.AnchorA) is BlockAnchor);
+
+        /// <summary>The second post of the bank a rope was begun at. It can come and go while the rope is in tow, so it is looked up again when the rope arrives.</summary>
+        void PairUp(IServerPlayer by, StringingSession s)
+        {
+            s.PairedA = FindSiblingAnchor(by, s.AnchorA);
+            s.EndAR = s.PairedA == null ? s.EndAL : AnchorEnd(s.PairedA);
+            s.Width = s.PairedA != null && WorldOf(s.EndAL) is { } l && WorldOf(s.EndAR) is { } r ? GameMath.Clamp(l.DistanceTo(r), 0.9, 4.0) : 1.4;
+        }
+
         void SendPreview(IServerPlayer p, StringingSession sess)
         {
             if (serverNet == null || p == null) return;
@@ -412,37 +424,27 @@ namespace BridgeWerks
             var spec = coil.SpecOf(slot.Itemstack);
             var cable = MadeFast(spec, spliced);
 
-            if (!activeStringing.TryGetValue(by.PlayerUID, out var sess))
+            // The post it was begun at is gone, and the knot with it. So this is the first post again.
+            if (activeStringing.TryGetValue(by.PlayerUID, out var sess) && !StillTied(sess)) { activeStringing.Remove(by.PlayerUID); sess = null; }
+            if (sess == null)
             {
                 // Start stringing from Anchor A
-                var sibA = FindSiblingAnchor(by, sel.Position);
                 var endA = AnchorEnd(sel.Position);
                 var worldA = WorldOf(endA);
                 if (worldA == null) return false;
 
-                double width = 1.4;
-                RopeEnd endAL = endA, endAR = endA;
-                if (sibA != null)
-                {
-                    endAR = AnchorEnd(sibA);
-                    var wSib = WorldOf(endAR);
-                    if (wSib != null) width = GameMath.Clamp(worldA.DistanceTo(wSib), 0.9, 4.0);
-                }
-
                 sess = new StringingSession
                 {
                     AnchorA = sel.Position.Copy(),
-                    PairedA = sibA,
-                    EndAL = endAL,
-                    EndAR = endAR,
+                    EndAL = endA,
                     CoilCode = coilCode,
                     Strands = strands,
-                    Width = width,
                     WorldA = worldA,
                     CoilLength = totalCoilLen,
                     Texture = spec.Texture,
                     Cable = cable
                 };
+                PairUp(by, sess);
                 activeStringing[by.PlayerUID] = sess;
                 SendPreview(by, sess);
                 Sound("effect/ropestretch", worldA);
@@ -450,15 +452,18 @@ namespace BridgeWerks
                 return true;
             }
 
-            // Finish stringing at Anchor B
-            activeStringing.Remove(by.PlayerUID);
-            SendPreview(by, null);
-
-            if (sel.Position.Equals(sess.AnchorA) || (sess.PairedA != null && sel.Position.Equals(sess.PairedA)))
+            // Finish stringing at Anchor B. Whatever does not work here leaves the rope begun: the first post may be on the other side of a gorge.
+            void Arrived() { activeStringing.Remove(by.PlayerUID); SendPreview(by, null); }
+            if (sel.Position.Equals(sess.AnchorA))
             {
+                Arrived();
                 Tell(by, "cancelled");
                 return true;
             }
+            PairUp(by, sess);
+            sess.CoilLength = totalCoilLen;
+            SendPreview(by, sess);
+            if (sess.PairedA?.Equals(sel.Position) == true) { Err(by, "same-bank"); return true; }
 
             var endB = AnchorEnd(sel.Position);
             var worldB = WorldOf(endB);
@@ -506,6 +511,7 @@ namespace BridgeWerks
                     HandrailHeight = 1.1,
                     Cable = cable
                 };
+                Arrived();
                 var sp = Atlas.AddSpan(spanSpec, sess.EndAL, sess.EndAL, endB, endB, neededOne);
                 if (sp != null)
                 {
@@ -626,11 +632,13 @@ namespace BridgeWerks
                     return true;
                 }
                 if (!MayUse(by, first.A, first.B)) return true;
+                Arrived();
                 double had = first.Full; TakeUp(by, first);
                 CreateDeckSpan(by, slot, coil, neededOne, (had + neededOne) / 2, strands, spliced, cable, aL, aR, bL, bR, deckSpanLen, actualWidth, stepped, towers, backstays, isGrand, paint);
                 return true;
             }
 
+            Arrived();
             // If inventory has enough spliced matching coil length for BOTH twin cables, string both in one smooth gesture!
             double neededTwin = Math.Round(neededOne * 2.0, 1);
             if (by.WorldData.CurrentGameMode == EnumGameMode.Creative || totalCoilLen + 0.05 >= neededTwin)
@@ -738,8 +746,7 @@ namespace BridgeWerks
             if (!MayUse(by, span)) return true;
 
             // Decide whether this anchor is end A (fill 0..N-1) or end B (fill N-1..0)
-            bool fromA = (span.ALeft.Cell != null && span.ALeft.Cell.Equals(sel.Position)) ||
-                         (span.ARight.Cell != null && span.ARight.Cell.Equals(sel.Position));
+            bool fromA = TiedTo(span.ALeft, sel.Position, Atlas) || TiedTo(span.ARight, sel.Position, Atlas);
             int nextIdx = -1;
             if (fromA)
             {
@@ -1042,8 +1049,10 @@ namespace BridgeWerks
             }
             if (pkt.What is BridgeAct.AnchorFeed or BridgeAct.AnchorTune or BridgeAct.AnchorDismantle or BridgeAct.AnchorCoil)
             {
-                var pos = new BlockPos(pkt.Bx, pkt.By, pkt.Bz);
-                if (pos.ToVec3d().Add(0.5, 0.5, 0.5).DistanceTo(by.Entity.Pos.XYZ.AddCopy(0, 1.5, 0)) > Math.Min(by.WorldData.PickingRange, Reach) + 2.5) return;
+                var pos = new BlockPos(pkt.Bx, pkt.By % BlockPos.DimensionBoundary, pkt.Bz, pkt.By / BlockPos.DimensionBoundary);
+                // A post aboard a ship is a block in the ship's berth. How far off it is, is measured from where the ship is.
+                var mid = Atlas.TryFindAboard(pos, out var ship, out var cell) ? ship.LocalToWorld(new Vec3d(cell.X + 0.5, cell.Y + 0.5, cell.Z + 0.5)) : pos.ToVec3d().Add(0.5, 0.5, 0.5);
+                if (mid.DistanceTo(by.Entity.Pos.XYZ.AddCopy(0, 1.5, 0)) > Math.Min(by.WorldData.PickingRange, Reach) + 2.5) return;
                 if (sapi.World.BlockAccessor.GetBlock(pos) is not BlockAnchor) return;
                 var sel = new BlockSelection { Position = pos, Face = BlockFacing.UP };
                 if (pkt.What == BridgeAct.AnchorCoil) OnAnchorCoil(by, by.InventoryManager.ActiveHotbarSlot, sel, pkt.Flag);
@@ -1130,6 +1139,7 @@ namespace BridgeWerks
                     activeStringing.Remove(uid);
                     if (sapi.World.PlayerByUid(uid) is IServerPlayer online) SendPreview(online, null);
                 }
+                else if (!StillTied(activeStringing[uid])) { activeStringing.Remove(uid); SendPreview(sp, null); Tell(sp, "cancelled"); }
             }
         }
 
