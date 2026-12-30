@@ -1,6 +1,6 @@
 """Plays BridgeWerks in the real game window (the editor without a screen), with keys and mouse, as a survival player. Needs the vs-live repository beside this one.
 Usage: hands.py ten,thirty,... [build]. The parts run one after the other in one world: make, ten, thirty, lead, snap, cut, chain, towers, across (needs the grapnel of RopeWerks), reload (loads the world again), after, down.
-VSLIVE_ROOT points at the editor, ATLAS_CORE and ROPEWERKS at the sources to build against, CLIENT_PORT and SIZE=1280x720 are optional. Pictures and logs end up in run/hands."""
+VSLIVE_ROOT points at the editor, ATLAS_CORE and ROPEWERKS at the sources to build against, CLIENT_PORT and SIZE=1280x720 are optional. Pictures end up in run/hands, and the logs of a run that failed. An empty file called stop there ends the run in an orderly way."""
 import importlib.util, json, os, re, shutil, subprocess, sys, time, uuid, zipfile
 from pathlib import Path
 
@@ -19,11 +19,12 @@ hands = b.compile_mod("BridgeHands", src, refs, src)
 if parts == ["build"]: sys.exit()
 
 tag = uuid.uuid4().hex[:6]
-run = REPO / f"run/hands/{tag}"
-mods, shots = run / "data/Mods", run / "shots"
-mods.mkdir(parents=True); shots.mkdir()
+keep, run = REPO / f"run/hands/{tag}", b.scratch().dir
+mods, shots = run / "data/Mods", keep / "shots"
+mods.mkdir(parents=True); shots.mkdir(parents=True)
 for n in ("atlasphysics", "ropewerks", "bridgewerks"): shutil.copyfile(b.DIST / f"{n}.zip", mods / f"{n}.zip")
 with zipfile.ZipFile(mods / "bridgehands.zip", "w") as f: f.write(hands, hands.name); f.write(src / "modinfo.json", "modinfo.json")
+b.scratch().share_unpacked(run / "data", list(mods.glob("*.zip")))
 
 # The scripts of the editor have a module called build as well.
 sys.modules.pop("build"); sys.path[:] = [p for p in sys.path if Path(p or ".").resolve() != Path(__file__).resolve().parent]
@@ -44,7 +45,7 @@ blank = run / "blank"; (blank / "assets/bridgeblank/lang").mkdir(parents=True); 
 env = {k: v for k, v in os.environ.items() if k not in ("VSLIVE_TEST_WORLD", "VSLIVE_MCP_TOKEN")}
 env.update(VSLIVE_DATA_PATH=str(run / "data"), VSLIVE_PREFS_PATH=str(run / "prefs.json"), VSLIVE_MCP_AGENTS_PATH=str(run / "agents.json"), VSLIVE_LAYOUT_PROFILE="bridge-" + tag, VSLIVE_MUTE="1", VSLIVE_HEADLESS="1", VSLIVE_SCRUB_SIGNIN="1")
 for k in ("VSLIVE_DATA_PATH", "VSLIVE_PREFS_PATH", "VSLIVE_MCP_AGENTS_PATH"): os.environ[k] = env[k]
-world = "bridge-" + tag; log = run / "data/Logs/client-main.log"; t0 = time.time(); good = True
+world = "bridge-" + tag; log = b.Log(run / "data/Logs/client-main.log"); t0 = time.time(); good = True
 
 def say(*a):
     global good
@@ -67,7 +68,7 @@ try:
         say("----", part)
         if part == "reload":
             ask("world/reload", {}); settle(); say("the world is loaded again"); continue
-        lines = lambda: [l.split("[hands] ", 1)[1] for l in log.read_text("utf-8", "replace").splitlines() if "[hands] " in l] if log.exists() else []
+        lines = lambda: [l.split("[hands] ", 1)[1] for l in log.read().splitlines() if "[hands] " in l]
         # the log may have been started anew with the world
         seen = min(seen, len(lines())); ask("command", {"text": ".hands " + part}); end = time.time() + 420; done = False
         while time.time() < end and not done:
@@ -78,15 +79,16 @@ try:
                 else: say(t[:600])
             seen = len(now); time.sleep(.1)
             if (run / "data/Logs/client-crash.log").exists(): say("FAIL the game crashed"); break
-            if (run / "stop").exists(): say("FAIL stopped by hand"); break        # an empty file called stop ends the run in an orderly way
+            if (keep / "stop").exists(): say("FAIL stopped by hand"); break
         if not done: say("FAIL the part did not come to an end"); break
 finally:
     try: cb1.stop_and_close_editor(ed.pid)
     except Exception as e:
         say("FAIL the game did not close by itself:", e)      # only what was started here is ended
-        q = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*" + run.name + "*' -and $_.Name -like 'VsLive.E*' } | ForEach-Object { taskkill /F /PID $_.ProcessId }"
+        q = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*" + world + "*' -and $_.Name -like 'VsLive.E*' } | ForEach-Object { taskkill /F /PID $_.ProcessId }"
         print(subprocess.run(["powershell", "-NoProfile", "-Command", q], capture_output=True, text=True).stdout)
     for n in ("clientsettings.json", "clientsettings.json.bkp", "clientsettings.bkp"): (run / "data" / n).unlink(missing_ok=True)   # these copies hold sign-in data
     errs = {l[20:320] for f in ("client-main.log", "server-main.log") if (run / "data/Logs" / f).exists() for l in (run / "data/Logs" / f).read_text("utf-8", "replace").splitlines() if re.search(r"\[(Error|Fatal)\]", l)}
     say("FAIL" if errs else "PASS", "no errors in the logs of the game:", len(errs)); print("\n".join(sorted(errs)[:12])); print("pictures:", shots)
+    if not good: shutil.copytree(run / "data/Logs", keep / "Logs", dirs_exist_ok=True)
 sys.exit(not good)
