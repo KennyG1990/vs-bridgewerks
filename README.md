@@ -6,7 +6,7 @@
 
 ![Monumental Vermilion Golden Gate suspension bridge with Art Deco lattice towers, sweeping steel main cables, shoreline backstays, stiffening truss, and stone roadway](docs/media/goldengate-overview.png)
 
-**[Build a bridge in five minutes](#build-a-bridge-in-five-minutes)** · **[Golden Gate suspension bridges](#monumental-golden-gate-suspension-bridges)** · **[Bridge styles](#bridge-styles)** · **[Controls & crafting](#controls--crafting)** · **[Dependencies](#dependencies)**
+**[Build a bridge in five minutes](#build-a-bridge-in-five-minutes)** · **[Golden Gate suspension bridges](#monumental-golden-gate-suspension-bridges)** · **[What a bridge bears](#what-a-bridge-bears)** · **[Bridge styles](#bridge-styles)** · **[Controls & crafting](#controls--crafting)** · **[Dependencies](#dependencies)**
 
 </div>
 
@@ -16,7 +16,8 @@
 - **No arbitrary length cap (auto-splicing coils):** Span whatever gap your RopeWerks coils can reach — matching coils in your inventory automatically splice together for 100+ block crossings, governed naturally by real material weight and breaking strength.
 - **From Day-1 reed bridges to Golden Gate monuments:** Build narrow reed Tibetan V-bridges, classic oak rope bridges, or towering 64-block Art Deco steel suspension spans in **Vermilion (International Orange)**, **Forged Iron**, **Weathered Bronze**, or **Heavy Timber** with sweeping main cables, diagonal shoreline backstays, under-deck Warren stiffening trusses, stone/steel roadways, and glowing bridge lanterns.
 - **Built by hand, zero commands:** Place anchors, string RopeWerks coils with a live preview, lay planks/stone/steel plates piece by piece (or feed them out from either anchor), hang lanterns, and tune tension before crossing.
-- **Real RopeWerks cutting & overloads:** Cut one main cable with a RopeWerks knife (or chisel + hammer for iron/steel chain) and the deck tilts; cut both cables at one end and the bridge swings down against the cliff as a climbable rope ladder. Overload a reed-rope bridge and it creaks, groans, and snaps.
+- **You know what it bears before you step on it:** Look at a post and it tells how deep the bridge hangs, how hard each rope pulls, and how many kilograms more it bears. The hint says it already while you walk the first rope across, before any rope is spent. The numbers are a rigger's sums, and [you can check them by hand](#what-a-bridge-bears).
+- **Real RopeWerks cutting & overloads:** Cut one main cable with a RopeWerks knife (or chisel + hammer for iron/steel chain) and the deck tilts; cut both cables at one end and the bridge swings down against the cliff as a climbable rope ladder. Overload a reed-rope bridge and it creaks from 70 % of its strength on, single strands part from 90 % on, and then it goes.
 
 | | |
 |---|---|
@@ -37,16 +38,16 @@
    - Right-click the near anchor, walk across to the far anchor (a live catenary preview tracks length and required coil), and right-click the far anchor.
    - If you have enough total coil length for both cables (`2×` the span), both deck cables string in one click; otherwise string the first cable, then string a matching coil for the second.
    - Hold **`Ctrl` + Right-click** on the far anchor for an instant **Tibetan 3-rope V-bridge** (1 foot-rope + 2 handrails, no planks required).
-3. **Tune sag (optional):** Right-click an anchor with an empty hand to pull cables tighter, or **`Shift` + Right-click** to let out more sag. Tighter spans pull much harder on their cables than deeper sags.
+3. **Tune sag (optional):** Right-click an anchor with an empty hand to pull cables tighter, or **`Shift` + Right-click** to let out more sag. A tight bridge pulls much harder on its ropes than one that hangs deep; the post tells how hard. With more rope there is room for another bay at the far end, and a bay that no longer fits is handed back to you.
 4. **Lay the deck (two ways):** Hold **wood planks**, **bamboo stakes**, **firewood**, **logs**, **stone bricks**, **cobblestone**, **polished stone**, **stone paths**, or **iron/steel metal plates**:
-   - **By hand:** Aim at any open bay and right-click to lay sections piece by piece (leave intentional gaps wherever you like).
+   - **By hand:** Aim at any open bay and right-click to lay sections piece by piece (leave intentional gaps wherever you like, and mix materials: every bay stays what you laid in it and comes back as that).
    - **Anchor feed:** Stand safely by either anchor post and right-click it with deck materials to feed sections out across long ravines.
 
 ---
 
 ## Monumental Golden Gate suspension bridges
 
-Build full Art Deco suspension architecture directly in survival — 100% inside BridgeWerks with zero changes required to Atlas Core or RopeWerks:
+Build full Art Deco suspension architecture directly in survival:
 
 1. **Build twin Art Deco towers (up to 64 blocks tall):** Stack **Tower Pillars** (`vermilion`, `iron`, `weathered`, or `timber`) directly above or 1 block outside your paired Bridge Anchor Posts, link the tower legs at stepped levels with **Tower Cross-Beams**, crown each leg with a **Grand Cable Saddle**, and top them with glowing **Tower Beacons**.
 2. **Anchor the diagonal backstays:** Place **Shoreline Cable Anchorages** on solid ground `4–48` blocks behind each tower (add a stone or timber approach viaduct between the anchorage and tower if you want automatic vertical approach suspenders down to your approach road!).
@@ -55,6 +56,38 @@ Build full Art Deco suspension architecture directly in survival — 100% inside
    - Diagonal sweeping **backstay cables** anchored into your shoreline blocks
    - A continuous painted under-deck **Warren stiffening truss** with transverse cross floor-girders and Art Deco steel balustrades
 4. **Pave & light the roadway:** Feed granite **stone bricks**, **cobblestone**, **polished stone**, or **iron/steel plates** (riveted steel deck grating) across the 4-block-wide span, then right-click any decked bay holding a Vintage Story **lantern** to hang warm glowing lamps along the handrails!
+
+---
+
+## What a bridge bears
+
+Each of the two ropes pulls with
+
+> **(deck ÷ 8 + load ÷ 4) × distance ÷ sag ÷ 2**
+
+in kilograms and blocks, with the load in the middle. A bridge of 20 blocks that hangs 3 deep, with a deck of 400 kg and a load of 600 kg: (50 + 150) × 20 ÷ 3 ÷ 2 = 667 kg in each rope. At the posts it is a little more, for there the ropes also hold the whole weight up.
+
+- **Twice as deep, half the pull.** A flat bridge is comfortable and weak.
+- **Knots cost a third of a rope, spliced ends next to nothing, chain nothing at all.** A bridge is as strong as the coil says.
+- **At one edge of the deck a single rope carries nearly everything.** Walk in the middle.
+
+| Rope, one strand | knotted | spliced |
+|---|---|---|
+| Reed | 0.33 t | 0.48 t |
+| Leather | 0.65 t | 0.95 t |
+| Flax | 2.6 t | 3.8 t |
+| Iron chain | 10 t | |
+| Steel chain | 25 t | |
+
+Two or three strands bear nearly two or three times as much.
+
+| Deck, a block of it at the usual width | |
+|---|---|
+| Bamboo | 9 kg |
+| Firewood, planks | 16 and 18 kg |
+| Metal plates | 24 kg |
+| Logs | 32 kg |
+| Stone | 34 to 42 kg |
 
 ---
 
@@ -106,7 +139,7 @@ All blocks and the full in-game guide (`BridgeWerks — Rope & Grand Suspension 
 - **Shoreline Cable Anchorage (×2):** 5 stone bricks, 2 iron ingots, 1 iron plate, hammer
 - **Tower Beacon Lamp (×2):** 1 Vintage Story lantern, 4 clear quartz, 3 metal plates (or planks for Timber; paint Iron beacons Vermilion with red clay)
 
-Cable strengths come directly from **RopeWerks**: Reed (`0.5 t`), Leather (`1 t`), Flax (`4 t`), Iron chain (`10 t`), and Steel chain (`25 t`), with 1–3 laid strands.
+Cable strengths come directly from **RopeWerks**, with 1–3 laid strands and with knotted or spliced ends: [what a bridge bears](#what-a-bridge-bears).
 
 ---
 
