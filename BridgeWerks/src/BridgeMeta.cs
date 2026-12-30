@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using Vintagestory.API.Common;
 
@@ -31,6 +32,52 @@ namespace BridgeWerks
         public string LanternAttrs { get; set; }
         /// <summary>Exact item count consumed per lashed deck section (for accurate recovery on pry/dismantle).</summary>
         public int ItemsPerSlat { get; set; } = 2;
+        /// <summary>The cables were strung with rope whose ends were spliced.</summary>
+        public bool Spliced { get; set; }
+        /// <summary>Everything the deck is made of, and for each bay one letter: 'a' for the first of them, 'b' for the second, '-' for a hole. Bridges from before have neither and are of one kind.</summary>
+        public List<DeckLot> Lots { get; set; }
+        public string Bays { get; set; }
+
+        /// <summary>What lies in a bay, or nothing.</summary>
+        public DeckLot LotAt(int bay, bool[] planks)
+        {
+            if (planks == null || bay < 0 || bay >= planks.Length || !planks[bay]) return null;
+            if (Lots is not { Count: > 0 } || string.IsNullOrEmpty(Bays)) return new DeckLot { Kind = DeckKind, Texture = DeckTexture, Item = DeckItemCode, Per = ItemsPerSlat };
+            // Somebody hauled in one of the cables, and the bays are not counted anew yet.
+            int k = Bays[Bays.Length == planks.Length ? bay : Math.Clamp(bay * Bays.Length / planks.Length, 0, Bays.Length - 1)] - 'a';
+            return Lots[k >= 0 && k < Lots.Count ? k : 0];
+        }
+
+        /// <summary>Writes down every bay of a bridge from before, which only knows one kind of deck. It weighs what the span says.</summary>
+        public void Know(bool[] planks, double kgPerBlock)
+        {
+            if (Lots is { Count: > 0 } && !string.IsNullOrEmpty(Bays)) return;
+            Lots = new List<DeckLot> { new() { Kind = DeckKind, Texture = DeckTexture, Item = DeckItemCode, Per = ItemsPerSlat, Kg = kgPerBlock } };
+            Bays = string.Concat(planks.Select(p => p ? 'a' : '-'));
+        }
+
+        public void Lay(int bay, DeckLot lot)
+        {
+            int k = Lots.FindIndex(l => l.Item == lot.Item && l.Per == lot.Per);
+            if (k < 0)
+            {
+                // Something new: in the place of a kind that no bay is made of any more, or behind the others.
+                for (k = 0; k < Lots.Count && Bays.Contains((char)('a' + k)); k++) { }
+                if (k < Lots.Count) Lots[k] = lot; else Lots.Add(lot);
+            }
+            Write(bay, (char)('a' + k));
+        }
+
+        public void Lift(int bay) => Write(bay, '-');
+        void Write(int bay, char what) { var row = Bays.ToCharArray(); row[bay] = what; Bays = new string(row); }
+
+        /// <summary>What a block of the laid deck weighs on average. The physics knows one weight for all bays, so the whole deck weighs what it should.</summary>
+        public double MeanKg(bool[] planks)
+        {
+            double sum = 0; int n = 0;
+            for (int i = 0; i < planks.Length; i++) if (LotAt(i, planks) is { } lot) { sum += lot.Kg; n++; }
+            return n == 0 ? 0 : sum / n;
+        }
 
         static readonly JsonSerializerOptions JsonOpts = new()
         {
@@ -54,6 +101,16 @@ namespace BridgeWerks
             "timber" => "game:block/wood/debarked/oak",
             _ => "bridgewerks:block/metal/gunmetal"
         };
+    }
+
+    /// <summary>One thing decks are laid with: how it looks, which item it is, how many of them lie in a bay, and what a block of it weighs at the width of this bridge.</summary>
+    public sealed class DeckLot
+    {
+        public string Kind { get; set; }
+        public string Texture { get; set; }
+        public string Item { get; set; }
+        public int Per { get; set; } = 1;
+        public double Kg { get; set; }
     }
 
     public readonly struct DeckMaterial

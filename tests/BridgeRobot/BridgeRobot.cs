@@ -194,7 +194,7 @@ namespace BridgeRobot
 
         IEnumerable<double> All()
         {
-            foreach (var w in Ground(29)) yield return w;
+            foreach (var w in Ground(32)) yield return w;
             Recipes();
             int id = 900001; Somebody New(params ItemStack[] what) { var p = Person("robot" + id, id++); Fill(p, what); return p; }
 
@@ -248,7 +248,22 @@ namespace BridgeRobot
                 Posts(lane, 20); foreach (var p in new[] { A(lane), B(lane, 20) }) { for (int i = 1; i < high; i++) Set(pillar, p.AddCopy(0, i, 0)); Set("bridgewerks:saddle-east", p.AddCopy(0, high, 0)); }
                 var who = New(Coil("flax", 50), Stack("game:plank-oak", 64)); var s = String(who, lane, 20); if (s != null) { Feed(who, A(lane), s, "game:plank"); if (kg > 0) Load(s, kg); } return s;
             }
-            var s24 = Towers(24, 4, "game:log-placed-oak-ud", 800); var s25 = Towers(25, 12, "game:log-placed-oak-ud", 800); var s26 = Towers(26, 5, "game:log-placed-oak-ud", 0); var s27 = Towers(27, 10, "game:hay-normal-ud", 4000);
+            var s24 = Towers(24, 4, "game:log-placed-oak-ud", 800); var s25 = Towers(25, 12, "game:log-placed-oak-ud", 800); var s26 = Towers(26, 5, "game:log-placed-oak-ud", 0); var s27 = Towers(27, 10, "game:hay-normal-ud", 1500);
+
+            // --- lanes 28 to 30: nobody gets more out of a bridge than they put in
+            { Posts(28, 10); var p = New(Coil("flax", 12)); String(p, 28, 10); var hung = atlas.Ropes.FirstOrDefault(r => r.A.Cell != null && r.A.Cell.Equals(A(28))); if (hung != null) { atlas.RemoveRope(hung.Id); p.Bar.First(x => x.Empty).Itemstack = Coil("flax", hung.Full); }
+              foreach (var x in p.Bar.Where(x => !x.Empty).Skip(1).ToArray()) x.Itemstack = null; p.Bar[0].Itemstack = Coil("flax", 12); String(p, 28, 10); var s = SpanAt(A(28));
+              Check("a first cable that was coiled up again does not count", s == null, $"{(s == null ? "one cable hangs, told: " + p.Last : $"a bridge with {2 * s.Length:0.0} blocks of rope, made of 12")}"); }
+            { Posts(29, 10); var p = New(Coil("reed", 12), Coil("steel", 12)); var had = Has(p); String(p, 29, 10); Hold(p, "ropewerks:coil-steel"); p.Body.Pos.SetPos(ox, oy, oz); bridges.OnAnchorCoil(p.Player, p.Hand, At(A(29)), false); bridges.OnAnchorCoil(p.Player, p.Hand, At(B(29, 10)), false);
+              string told = p.Last; bridges.OnAnchorDismantle(p.Player, At(A(29))); Check("one cable of reed and one of steel do not become two of steel", Same(had, Has(p)), $"told: {told}; before {Line(had)}; after {Line(Has(p))}"); }
+            { Posts(30, 11); var p = New(Coil("flax", 40), Stack("game:plank-oak", 60)); var had = Has(p); var s = String(p, 30, 11); Feed(p, A(30), s, "game:plank"); int bays = s.Stations; Fill(p, p.Bar.Where(x => !x.Empty && x.Itemstack.Collectible is not ItemCoil).Select(x => x.Itemstack).Concat(p.Bar.Where(x => x.Itemstack?.Collectible is ItemCoil).Select(x => x.Itemstack)).ToArray());
+              for (int i = 0; i < 12; i++) bridges.OnAnchorTune(p.Player, At(A(30)), true); int most = s.Stations, laid = s.Planks.Count(x => x); atlas.SetRopeLength(s.LeftRopeId, s.Length - 1.2, s.Length); atlas.SetRopeLength(s.LeftRopeId, s.Length + 1.2, s.Length + 1.2); for (int i = 0; i < 24; i++) bridges.OnAnchorTune(p.Player, At(A(30)), false); int least = s.Stations;
+              bridges.OnAnchorDismantle(p.Player, At(A(30))); Check("letting out and pulling tight makes no planks and loses none", Same(had, Has(p)) && laid == bays && most > bays, $"{bays} bays, let out {most} with {laid} of them laid, tight {least}; before {Line(had)}; after {Line(Has(p))}"); }
+
+            // --- lane 31: what the post promises. With a tenth less than that it holds, with a quarter more it breaks
+            Posts(31, 10); var p31 = New(Coil("reed", 24), Stack("game:plank-oak", 40)); var s31 = String(p31, 31, 10); Feed(p31, A(31), s31, "game:plank"); double says = Rigger.Limit(s31, SpanMeta.Unpack(s31.Note)); var on31 = Load(s31, says * .9);
+            var coil31 = (ItemCoil)sapi.World.GetItem(new AssetLocation("ropewerks:coil-reed"));
+            Check("a bridge is as strong as the coil says it is with knots", Math.Abs(s31.Spec.Cable.Breaks - coil31.Spec.Breaks * RopeSystem.KnottedEfficiency) < 1 && Math.Abs(s3.Spec.Cable.Breaks / s4.Spec.Cable.Breaks - RopeSystem.SplicedEfficiency / RopeSystem.KnottedEfficiency) < .001, $"reed knotted {s31.Spec.Cable.Breaks / 9.81:0} kg, flax knotted {s4.Spec.Cable.Breaks / 9.81:0}, flax spliced {s3.Spec.Cable.Breaks / 9.81:0}");
 
             for (int i = 0; i < 60 && sums.Any(x => x.S.Tension < 1); i++) yield return .1; yield return 7;
             foreach (var (s, kg, gap) in sums)
@@ -257,11 +272,14 @@ namespace BridgeRobot
                 Check($"{gap} blocks with {kg} kg in the middle pull as the sum says", s.State == SpanState.Intact && Math.Abs(was / pull - 1) < .05, $"{was / 9.81:0} kg in the cable, by hand {pull / 9.81:0} kg, off by {100 * (was / pull - 1):0.0} %, sag {sag:0.00}, {100 * s.Strain:0} % used");
             }
 
+            { double used = s31.Strain; bool held = s31.State == SpanState.Intact; double deep = Rigger.Sag(s31); on31.Properties.Weight = (float)(says * 1.25); yield return 4;
+              Check("the post tells what the bridge bears", held && used > .8 && s31.State != SpanState.Intact, $"it says {says:0} kg. With {says * .9:0} kg it {(held ? "holds" : "broke")}, {100 * used:0} % used, {deep:0.0} deep. With {says * 1.25:0} kg it is {s31.State}"); Unload(on31); }
+
             double plain = sums.First(x => x.Gap == 20 && x.Kg == 800).S.Tension;
             Check("high towers let the ropes hang deeper, and that takes pull off them", s25.Tension < s24.Tension * .8, $"800 kg over 20 blocks: {plain / 9.81:0} kg pull without towers, {s24.Tension / 9.81:0} with towers of 4 blocks, {s25.Tension / 9.81:0} with towers of 12");
             foreach (var p in new[] { A(26), B(26, 20) }) for (int i = 1; i <= 5; i++) Set("air", p.AddCopy(0, i, 0)); double before26 = s26.LeftPoints[s26.LeftPoints.Count / 2].Y; yield return 3;
             Check("without its towers a suspension bridge comes down to its own sag", s26.State != SpanState.Intact || before26 - s26.LeftPoints[s26.LeftPoints.Count / 2].Y > .8, $"its middle sank by {before26 - s26.LeftPoints[s26.LeftPoints.Count / 2].Y:0.00} after both towers were taken away, {s26.State}");
-            Check("a tower of hay does not bear four tonnes", s27.State != SpanState.Intact || sapi.World.BlockAccessor.GetBlock(A(27).AddCopy(0, 5, 0)).Id == 0, $"{s27.State}, {s27.Tension / 9.81:0} kg in the rope over ten blocks of hay, {100 * s27.Strain:0} % of the rope used");
+            Check("a tower of hay does not bear a tonne and a half", s27.State != SpanState.Intact || sapi.World.BlockAccessor.GetBlock(A(27).AddCopy(0, 5, 0)).Id == 0, $"{s27.State}, {s27.Tension / 9.81:0} kg in the rope over ten blocks of hay, {100 * s27.Strain:0} % of the rope used");
 
             // --- everything that is taken down
             bridges.OnAnchorDismantle(p1.Player, At(A(1))); var back1 = Has(p1);
@@ -273,7 +291,7 @@ namespace BridgeRobot
 
             // --- too much for it: kilogram by kilogram until it goes
             { var l = s14.LeftPoints; double kg = 40, creaks = 0; var (_, sag) = Textbook(s14, 0); double idle = s14.Strain; var on = Load(s14, kg); int snapped = -1; void Broke(ISpan b) { if (b.Id == s14.Id) snapped = 1; } atlas.SpanBroke += Broke;
-              for (; kg < 3000 && snapped < 0; kg += 40) { on.Properties.Weight = (float)kg; yield return .4; if (s14.Strain > .62 && creaks == 0) creaks = kg; } atlas.SpanBroke -= Broke;
+              for (; kg < 3000 && snapped < 0; kg += 40) { on.Properties.Weight = (float)kg; yield return .4; if (s14.Strain > BridgeSystem.Creaks && creaks == 0) creaks = kg; } atlas.SpanBroke -= Broke;
               Check("a tight bridge of reed rope breaks when it carries too much, and creaks before", snapped > 0 && creaks > 0 && creaks < kg - 40, $"sag {sag:0.00} when empty, {100 * idle:0} % used by its own weight; creaks from {creaks:0} kg, broke at {kg - 40:0} kg, now {s14.State}"); Unload(on); }
 
             // --- cut, on one side and then on the other
@@ -300,7 +318,7 @@ namespace BridgeRobot
         IEnumerable<double> Again()
         {
             var kept = sapi.WorldManager.SaveGame.GetData(Kept) is { } raw ? Encoding.UTF8.GetString(raw).Split('\n') : Array.Empty<string>();
-            foreach (var w in Ground(29)) yield return w; if (kept.Length < 4) { Check("the first run left its bridges", false, $"{kept.Length} lines"); yield break; }
+            foreach (var w in Ground(32)) yield return w; if (kept.Length < 4) { Check("the first run left its bridges", false, $"{kept.Length} lines"); yield break; }
             var o = kept[0].Split(' ').Select(int.Parse).ToArray(); (ox, oy, oz) = (o[0], o[1], o[2]); yield return 3;
             foreach (var (name, line) in new[] { ("a deck of two kinds with a hole, let down", kept[1]), ("a bridge cut on one side", kept[2]), ("the one of thirty blocks", kept[3]) })
             {
