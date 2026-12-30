@@ -1,0 +1,51 @@
+// The sums of the rigger against the span physics of Atlas Core, without the game.
+using System;
+using System.Diagnostics;
+using AtlasCore.Physics;
+using BridgeWerks;
+
+static class Sums
+{
+    static int bad;
+    static void Check(string name, bool ok, FormattableString how) { if (!ok) bad++; Console.WriteLine($"{(ok ? "PASS" : "FAIL")} {name}: {FormattableString.Invariant(how)}"); }
+
+    /// <summary>A bridge in the physics of Atlas Core, loaded until it is still.</summary>
+    static Ribbon Hang(double span, double length, double rise, double ropeKg, double deckKg, double breaks, double stretch)
+    {
+        var r = new Ribbon(0, 1.4, length, ropeKg, deckKg, breaks, stretch); r.Lay(new V3(0, 0, 0), new V3(0, 0, 1.4), new V3(span, rise, 0), new V3(span, rise, 1.4)); return r;
+    }
+    /// <summary>The joint between two boards that is nearest to a spot. Whoever walks over stands on every one of them once, and there the load is not shared between two.</summary>
+    static double Joint(Ribbon r, double at) => Math.Round(at * r.N) / r.N;
+    static double Still(Ribbon r, double kg, double at, double seconds = 14) { double sum = 0; int n = 0; for (double t = 0; t < seconds && r.State == 0; t += .025) { if (kg > 0) r.AddRiderLoad(at, 0, kg); r.Step(.025, default); if (t > seconds - 2) { sum += r.Tension; n++; } } return n == 0 ? double.NaN : sum / n; }
+
+    static int Main()
+    {
+        double worst = 0, deep = 0, side = 0; string where = "", whereDeep = "", whereSide = "";
+        foreach (var (span, slack, rise) in new[] { (10.0, 1.06, 0.0), (20, 1.06, 0), (30, 1.06, 0), (10, 1.02, 0), (20, 1.25, 0), (12, 1.10, 4) })
+            foreach (double kg in new[] { 80.0, 300, 800 }) foreach (double at in new[] { .5, .25 })
+            {
+                double chord = Math.Sqrt(span * span + rise * rise), len = chord * slack; const double rope = .35, deck = 18, breaks = 39240, give = .08; var hung = new Rigger.Hung(span, rise, len, 2, len * (deck + 2 * rope), breaks, give);
+                var r = Hang(span, len, rise, rope, deck, breaks, give); double spot = Joint(r, at), real = Still(r, kg, spot), sum = Rigger.With(hung, kg, spot).Pull, off = 100 * (sum / real - 1); string what = FormattableString.Invariant($"{span} blocks, {slack} times as much rope, {rise} up, {kg} kg at {spot:0.00}: {real / 9.81:0} kg in the physics, {sum / 9.81:0} by the sum"); if (slack < 1.2 && at != .5 && Math.Abs(off) > Math.Abs(side)) (side, whereSide) = (off, what); if (slack < 1.2 && at == .5 && Math.Abs(off) > Math.Abs(worst)) (worst, where) = (off, what); if (slack >= 1.2 && Math.Abs(off) > Math.Abs(deep)) (deep, whereDeep) = (off, what);
+            }
+        Check("the pull in the rope with the load in the middle", Math.Abs(worst) < 5, $"farthest off {worst:0.0} %, {where}");
+        // The physics hangs the outermost half board on the post and not on the rope, so there the rope pulls a little less than it really would.
+        Check("and with the load nearer to one end", side > -2 && side < 7, $"farthest off {side:0.0} %, {whereSide}");
+
+        Check("on a very slack bridge the sum is a little on the safe side", deep > -2 && deep < 8, $"farthest off {deep:0.0} %, {whereDeep}");
+
+        // the limit: a little less holds, a little more breaks
+        foreach (var (name, span, slack, ropeKg, breaks, give, deck) in new[] { ("reed", 10.0, 1.06, .25, 4905.0, .07, 18.0), ("flax", 20, 1.06, .35, 39240, .08, 18), ("reed pulled tight", 10, 1.012, .25, 4905, .07, 9), ("iron chain and stone", 30, 1.06, 2.4, 98100, .02, 40) })
+        {
+            double len = span * slack; var hung = new Rigger.Hung(span, 0, len, 2, len * (deck + 2 * ropeKg), breaks, give); double kg = Rigger.Bears(hung);
+            // With many tonnes the ropes of the physics give a little more than their numbers say, so it bears up to a seventh more than the sum. The sum stays on the safe side.
+            // slowly more and more, on the joint in the middle, until it goes
+            var r = Hang(span, len, 0, ropeKg, deck, breaks, give); double spot = Joint(r, .5), on = kg * .7, sag = 0; for (double t = 0; t < 4; t += .025) r.Step(.025, default);
+            for (double t = 0; t < 5; t += .025) { r.AddRiderLoad(spot, 0, on * t / 5); r.Step(.025, default); } while (r.State == 0 && on < kg * 1.6) { on += kg * .0005; sag = -r.L[(int)Math.Round(spot * r.N)].Y; r.AddRiderLoad(spot, 0, on); r.Step(.025, default); }
+            Check($"what it bears, {name}", kg > 0 && on > kg * .97 && on < kg * 1.16, $"{kg:0} kg more in the middle by the sum, {on:0} in the physics; sag there {sag:0.00}, by the sum {Rigger.With(hung, on, spot).Sag:0.00}");
+        }
+        double Mid(double slack) => Rigger.Bears(new Rigger.Hung(20, 0, 20 * slack, 2, 390, 39240, .08));
+        Check("more sag bears more", Mid(1.12) > Mid(1.06) && Mid(1.06) > Mid(1.02), $"{Mid(1.02):0}, {Mid(1.06):0}, {Mid(1.12):0} kg with 2, 6 and 12 % more rope than span");
+        var clock = Stopwatch.StartNew(); for (int i = 0; i < 200; i++) Mid(1.06 + i * 1e-4); Check("it costs nothing to look at a post", clock.Elapsed.TotalMilliseconds / 200 < 2, $"{clock.Elapsed.TotalMilliseconds / 200:0.00} ms for one sum");
+        return bad == 0 ? 0 : 1;
+    }
+}

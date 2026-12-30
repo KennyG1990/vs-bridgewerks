@@ -1,0 +1,10 @@
+{
+  "type": "code",
+  "modid": "bridgerobot",
+  "name": "BridgeWerks checks",
+  "version": "0.1.0",
+  "description": "Checks for BridgeWerks on a throw-away server. Never part of a release.",
+  "authors": ["Moshine"],
+  "side": "Server",
+  "dependencies": { "game": "1.22.8", "atlasphysics": "", "ropewerks": "", "bridgewerks": "" }
+}
