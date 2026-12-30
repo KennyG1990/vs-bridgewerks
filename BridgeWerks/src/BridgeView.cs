@@ -23,7 +23,8 @@ namespace BridgeWerks
 
         sealed class Track
         {
-            public readonly MeshSlot Wood = new();
+            /// <summary>The deck, one mesh for each page of the block atlas its materials are on.</summary>
+            public readonly Dictionary<int, MeshSlot> Deck = new();
             public readonly MeshSlot Rope = new();
             public readonly MeshSlot Metal = new();
             public readonly MeshSlot Glow = new();
@@ -31,8 +32,8 @@ namespace BridgeWerks
             public Vec4f Light = new(1, 1, 1, 1);
             public double LitAt = -9;
             public long Sig;
-            public bool HasAny => Wood.Mesh != null || Rope.Mesh != null || Metal.Mesh != null || Glow.Mesh != null;
-            public void Drop() { Wood.Drop(); Rope.Drop(); Metal.Drop(); Glow.Drop(); }
+            public bool HasAny => Deck.Values.Any(d => d.Mesh != null) || Rope.Mesh != null || Metal.Mesh != null || Glow.Mesh != null;
+            public void Drop() { foreach (var d in Deck.Values) d.Drop(); Rope.Drop(); Metal.Drop(); Glow.Drop(); }
         }
 
         ICoreClientAPI capi;
@@ -41,7 +42,8 @@ namespace BridgeWerks
         BridgeHint hint;
         readonly Dictionary<Guid, Track> tracks = new();
         readonly Dictionary<string, TextureAtlasPosition> skins = new();
-        readonly MeshData woodBuf = new(16384, 24576, false, true, true, true);
+        readonly Dictionary<int, MeshData> deckBufs = new();
+        MeshData DeckOn(int atlas) => deckBufs.TryGetValue(atlas, out var m) ? m : deckBufs[atlas] = new(8192, 12288, false, true, true, true);
         readonly MeshData ropeBuf = new(16384, 24576, false, true, true, true);
         readonly MeshData metalBuf = new(16384, 24576, false, true, true, true);
         readonly MeshData glowBuf = new(2048, 3072, false, true, true, true);
@@ -69,7 +71,7 @@ namespace BridgeWerks
             atlas = api.ObjectCache.TryGetValue("atlasphysics.api", out var raw) ? raw as IAtlasPhysicsApi : null;
             if (atlas == null) return;
             net = api.Network.GetChannel(BridgeSystem.ChannelName);
-            net.SetMessageHandler<BridgePreviewPacket>(p => { preview = p?.Active == true ? p : null; if (preview == null) previewTrack.Drop(); });
+            net.SetMessageHandler<BridgePreviewPacket>(p => { preview = p?.Active == true ? p : null; outlook = default; if (preview == null) previewTrack.Drop(); });
 
             foreach (var s in new[] { EnumRenderStage.Opaque, EnumRenderStage.ShadowFar, EnumRenderStage.ShadowNear })
                 api.Event.RegisterRenderer(this, s, "bridgewerks-spans");
@@ -92,7 +94,7 @@ namespace BridgeWerks
                 double chord = pA.DistanceTo(pB);
                 double needOne = Math.Round(chord * 1.06 + 0.15, 1);
                 double needTwin = Math.Round(needOne * 2.0, 1);
-                hint.Say(Lang.Get("bridgewerks:hint-preview", chord.ToString("0.#"), needOne.ToString("0.#"), needTwin.ToString("0.#")));
+                hint.Say(Lang.Get("bridgewerks:hint-preview", chord.ToString("0.#"), needOne.ToString("0.#"), needTwin.ToString("0.#")) + "\n" + Outlook(pA, pB));
                 return;
             }
 
@@ -136,6 +138,19 @@ namespace BridgeWerks
                 else if (holdsLantern || emptyHand) hint.Say(Lang.Get(aimedHasLantern ? "bridgewerks:hint-lantern-take" : "bridgewerks:hint-lantern-hang"));
             }
             else hint.Say("");
+        }
+
+        (double Across, double Rise, string Says) outlook;
+        /// <summary>What the bridge would bear with this rope and a deck of planks, before any rope is spent on it.</summary>
+        string Outlook(Vec3d a, Vec3d b)
+        {
+            double across = Math.Round(Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Z - a.Z) * (b.Z - a.Z)) * 2) / 2, rise = Math.Round((b.Y - a.Y) * 2) / 2;
+            if (preview.Breaks <= 0 || across < 2) return "";
+            if (outlook.Says != null && outlook.Across == across && outlook.Rise == rise) return outlook.Says;
+            double length = Math.Sqrt(across * across + rise * rise) * 1.06 + .15;
+            double kg = Rigger.Bears(new Rigger.Hung(across, rise, length, 2, length * (18 * preview.Width / 1.4 + 2 * preview.KgPerBlock), preview.Breaks, preview.Stretch));
+            outlook = (across, rise, kg < 10 ? Lang.Get("bridgewerks:hint-outlook-none") : Lang.Get("bridgewerks:hint-outlook", AnchorEntity.Kilos(Math.Floor(kg / 10) * 10)));
+            return outlook.Says;
         }
 
         void OnMouseDown(MouseEvent e)
@@ -273,18 +288,16 @@ namespace BridgeWerks
         void BuildSpanMesh(ISpan sp, IReadOnlyList<Vec3d> lPts, IReadOnlyList<Vec3d> rPts, Track t)
         {
             var meta = SpanMeta.Unpack(sp.Note);
-            var woodSkin = Skin(meta.DeckTexture);
             var ropeSkin = Skin(sp.Spec.Cable?.Texture ?? "ropewerks:rope/flax");
             var metalSkin = Skin(SpanMeta.PaintTexture(meta.Paint));
             var glowSkin = Skin("bridgewerks:block/metal/lampglow");
 
-            woodBuf.Clear();
+            foreach (var m in deckBufs.Values) m.Clear();
             ropeBuf.Clear();
             metalBuf.Clear();
             glowBuf.Clear();
 
             t.Origin = lPts[0].Clone();
-            t.Wood.AtlasTexId = woodSkin.atlasTextureId;
             t.Rope.AtlasTexId = ropeSkin.atlasTextureId;
             t.Metal.AtlasTexId = metalSkin.atlasTextureId;
             t.Glow.AtlasTexId = glowSkin.atlasTextureId;
@@ -293,18 +306,17 @@ namespace BridgeWerks
             bool isVBridge = sp.Spec.Style == SpanStyle.VBridge;
             bool isSuspension = sp.Spec.Style == SpanStyle.Suspension;
             bool isGrand = isSuspension && meta.Truss;
-            bool isLog = meta.DeckKind == "log";
-            bool isBamboo = meta.DeckKind == "bamboo";
-            bool isStone = meta.DeckKind == "stone";
-            bool isGrate = meta.DeckKind == "grate";
-            double slatThick = isStone ? 0.17 : (isLog ? 0.14 : (isGrate ? 0.11 : (isBamboo ? 0.08 : 0.095)));
 
-            // 1. Deck slats / masonry roadway / steel grate (woodBuf) + cable lashings (ropeBuf)
+            // 1. Deck slats / masonry roadway / steel grate (one buffer for each atlas page) + cable lashings (ropeBuf)
             if (!isVBridge && rPts.Count == lPts.Count)
             {
                 for (int i = 0; i < n; i++)
                 {
-                    if (!sp.Planks[i]) continue;
+                    if (meta.LotAt(i, sp.Planks) is not { } lot) continue;
+                    var woodSkin = Skin(lot.Texture);
+                    bool isLog = lot.Kind == "log", isBamboo = lot.Kind == "bamboo", isStone = lot.Kind == "stone", isGrate = lot.Kind == "grate";
+                    double slatThick = isStone ? 0.17 : (isLog ? 0.14 : (isGrate ? 0.11 : (isBamboo ? 0.08 : 0.095)));
+                    var woodBuf = DeckOn(woodSkin.atlasTextureId);
                     int boardsPerStation = (isStone || isGrate || isLog) ? 2 : 3;
                     for (int b = 0; b < boardsPerStation; b++)
                     {
@@ -575,7 +587,11 @@ namespace BridgeWerks
                 }
             }
 
-            Upload(t.Wood, woodBuf);
+            foreach (var (page, m) in deckBufs)
+            {
+                if (!t.Deck.TryGetValue(page, out var slot)) { if (m.VerticesCount == 0) continue; t.Deck[page] = slot = new MeshSlot { AtlasTexId = page }; }
+                Upload(slot, m);
+            }
             Upload(t.Rope, ropeBuf);
             Upload(t.Metal, metalBuf);
             Upload(t.Glow, glowBuf);
@@ -690,7 +706,6 @@ namespace BridgeWerks
                 AddTubeSegment(ropeBuf, c0 - side, c1 - side, 0.040, skin);
                 AddTubeSegment(ropeBuf, c0 + side, c1 + side, 0.040, skin);
             }
-            previewTrack.Wood.Drop();
             previewTrack.Metal.Drop();
             previewTrack.Glow.Drop();
             Upload(previewTrack.Rope, ropeBuf);
@@ -860,7 +875,7 @@ namespace BridgeWerks
             {
                 Mat4f.Identity(model);
                 Mat4f.Translate(model, model, (float)(t.Origin.X - cam.X), (float)(t.Origin.Y - cam.Y), (float)(t.Origin.Z - cam.Z));
-                DrawSlot(t.Wood, t.Light, t.Origin, false);
+                foreach (var d in t.Deck.Values) DrawSlot(d, t.Light, t.Origin, false);
                 DrawSlot(t.Rope, t.Light, t.Origin, false);
                 DrawSlot(t.Metal, t.Light, t.Origin, false);
                 DrawSlot(t.Glow, t.Light, t.Origin, true);

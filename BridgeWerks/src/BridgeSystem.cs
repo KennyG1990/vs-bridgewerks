@@ -37,6 +37,10 @@ namespace BridgeWerks
         [ProtoMember(6)] public double CoilLength;
         [ProtoMember(7)] public string Texture;
         [ProtoMember(8)] public bool HasSecondCablePending;
+        /// <summary>What one cable bears made fast at both ends, how much it gives by then, and what a block of it weighs.</summary>
+        [ProtoMember(9)] public double Breaks;
+        [ProtoMember(10)] public double Stretch;
+        [ProtoMember(11)] public double KgPerBlock;
     }
 
     /// <summary>Server & shared BridgeWerks controller: diegetic coil stringing (with multi-coil auto-splicing), grand suspension towers & backstays, piece-by-piece + anchor-feed decking, deck lanterns, tuning, repair, audio, and safe dismantle.</summary>
@@ -63,22 +67,13 @@ namespace BridgeWerks
             public Vec3d WorldA;
             public double CoilLength;
             public string Texture;
+            public RopeSpec Cable;
         }
 
-        sealed class PendingFirstCable
-        {
-            public BlockPos AnchorA, AnchorB;
-            public RopeEnd EndAL, EndAR, EndBL, EndBR;
-            public RopeSpec Spec;
-            public string CoilCode;
-            public int Strands;
-            public double Length;
-            public double Width;
-            public Guid PreviewRopeId;
-        }
+        /// <summary>Written on a rope that is the first cable of a bridge. The rope itself remembers it, so it is still known after a restart, and forgotten when somebody coils the rope up.</summary>
+        const string FirstCable = "bridgewerks:first";
 
         readonly Dictionary<string, StringingSession> activeStringing = new();
-        readonly List<PendingFirstCable> pendingFirstCables = new();
         readonly Dictionary<Guid, long> lastCreakMs = new();
 
         public override double ExecuteOrder() => 0.6;
@@ -123,14 +118,13 @@ namespace BridgeWerks
                 Atlas.SpanEndCameOff -= OnSpanEndCameOff;
             }
             activeStringing.Clear();
-            pendingFirstCables.Clear();
             base.Dispose();
         }
 
         // ------------------------------------------------------------ Helpers
 
-        void Sound(string name, Vec3d at, float range = 20, float pitch = 1f) =>
-            sapi.World.PlaySoundAt(new AssetLocation("game:sounds/" + name), at.X, at.Y, at.Z, null, pitch, range);
+        void Sound(string name, Vec3d at, float range = 20, float pitch = 1f, float volume = 1f) =>
+            sapi.World.PlaySoundAt(new AssetLocation("game:sounds/" + name), at.X, at.Y, at.Z, null, pitch, range, volume);
 
         static void Tell(IServerPlayer p, string key, params object[] args) =>
             p.SendMessage(GlobalConstants.InfoLogChatGroup, Lang.GetL(p.LanguageCode ?? "en", "bridgewerks:" + key, args), EnumChatType.Notification);
@@ -300,14 +294,14 @@ namespace BridgeWerks
 
         // ------------------------------------------------------------ Multi-Coil Inventory Auto-Splicing
 
-        IEnumerable<ItemSlot> MatchingFreeCoilSlots(IServerPlayer by, ItemSlot activeSlot, string coilCode, int strands)
+        IEnumerable<ItemSlot> MatchingFreeCoilSlots(IServerPlayer by, ItemSlot activeSlot, string coilCode, int strands, bool spliced)
         {
             var yielded = new HashSet<ItemSlot>();
             bool Matches(ItemSlot s)
             {
                 if (s?.Itemstack?.Collectible is not ItemCoil c || c.Ladder) return false;
                 if (ItemCoil.RopeOf(s.Itemstack) != null) return false;
-                return c.Code.ToString() == coilCode && ItemCoil.StrandsOf(s.Itemstack) == strands;
+                return c.Code.ToString() == coilCode && ItemCoil.StrandsOf(s.Itemstack) == strands && ItemCoil.IsSpliced(s.Itemstack) == spliced;
             }
 
             if (activeSlot != null && Matches(activeSlot) && yielded.Add(activeSlot))
@@ -327,20 +321,20 @@ namespace BridgeWerks
             }
         }
 
-        double TotalMatchingCoilLength(IServerPlayer by, ItemSlot activeSlot, string coilCode, int strands)
+        double TotalMatchingCoilLength(IServerPlayer by, ItemSlot activeSlot, string coilCode, int strands, bool spliced)
         {
             double sum = 0;
-            foreach (var s in MatchingFreeCoilSlots(by, activeSlot, coilCode, strands))
+            foreach (var s in MatchingFreeCoilSlots(by, activeSlot, coilCode, strands, spliced))
                 sum += ItemCoil.LengthOf(s.Itemstack);
             return sum;
         }
 
-        void ConsumeMatchingCoils(IServerPlayer by, ItemSlot activeSlot, ItemCoil coil, double usedLen, int strands)
+        void ConsumeMatchingCoils(IServerPlayer by, ItemSlot activeSlot, ItemCoil coil, double usedLen, int strands, bool spliced)
         {
             if (by.WorldData.CurrentGameMode == EnumGameMode.Creative) return;
             double remainingToTake = usedLen;
             string code = coil.Code.ToString();
-            foreach (var s in MatchingFreeCoilSlots(by, activeSlot, code, strands).ToList())
+            foreach (var s in MatchingFreeCoilSlots(by, activeSlot, code, strands, spliced).ToList())
             {
                 if (remainingToTake < 0.05) break;
                 double have = ItemCoil.LengthOf(s.Itemstack);
@@ -352,7 +346,7 @@ namespace BridgeWerks
                 else
                 {
                     double rem = Math.Round(have - remainingToTake, 1);
-                    s.Itemstack = rem >= 0.5 ? coil.Roll(rem, strands) : null;
+                    s.Itemstack = rem >= 0.5 ? coil.Roll(rem, strands, spliced) : null;
                     remainingToTake = 0;
                 }
                 s.MarkDirty();
@@ -363,7 +357,7 @@ namespace BridgeWerks
         {
             if (serverNet == null || p == null) return;
             if (sess == null) { serverNet.SendPacket(new BridgePreviewPacket { Active = false }, p); return; }
-            bool hasPending = pendingFirstCables.Any(pc => pc.AnchorA.Equals(sess.AnchorA) || pc.AnchorB.Equals(sess.AnchorA));
+            bool hasPending = FirstCableAt(sess.AnchorA) != null;
             serverNet.SendPacket(new BridgePreviewPacket
             {
                 Active = true,
@@ -371,8 +365,37 @@ namespace BridgeWerks
                 Width = sess.Width,
                 CoilLength = sess.CoilLength,
                 Texture = sess.Texture,
-                HasSecondCablePending = hasPending
+                HasSecondCablePending = hasPending,
+                Breaks = sess.Cable.Breaks, Stretch = sess.Cable.Stretch, KgPerBlock = sess.Cable.KgPerBlock
             }, p);
+        }
+
+        // ------------------------------------------------------------ The rope of a bridge
+
+        static bool TiedTo(RopeEnd e, BlockPos pos, IAtlasPhysicsApi atlas) => e?.Cell != null &&
+            (e.Tie == RopeTie.World && e.Cell.Equals(pos) || e.Tie == RopeTie.Body && atlas.TryFindAboard(pos, out var b, out var c) && e.BodyId == b.Id && e.Cell.Equals(c));
+
+        /// <summary>The first cable of a bridge that waits for its second one, at this post.</summary>
+        IRope FirstCableAt(BlockPos post) => Atlas.Ropes.FirstOrDefault(r => HookOps.HasToken(r.Note, FirstCable) && (TiedTo(r.A, post, Atlas) || TiedTo(r.B, post, Atlas)));
+
+        /// <summary>The first cable between two banks with one or two posts each. It does not matter which of the posts the second one is strung over.</summary>
+        IRope FirstCableBetween(BlockPos a, BlockPos a2, BlockPos b, BlockPos b2)
+        {
+            bool On(RopeEnd e, BlockPos p, BlockPos q) => TiedTo(e, p, Atlas) || q != null && TiedTo(e, q, Atlas);
+            return Atlas.Ropes.FirstOrDefault(r => HookOps.HasToken(r.Note, FirstCable) && (On(r.A, a, a2) && On(r.B, b, b2) || On(r.A, b, b2) && On(r.B, a, a2)));
+        }
+
+        ItemCoil CoilOf(IRope r) => string.IsNullOrEmpty(r?.Spec.Kind) ? null : sapi.World.GetItem(new AssetLocation(r.Spec.Kind)) as ItemCoil;
+        static bool IsSpliced(IRope r) => HookOps.HasSplice(r, false) && HookOps.HasSplice(r, true);
+
+        /// <summary>How much of its strength a rope keeps where it is made fast. The coil says the same.</summary>
+        public static double AtItsEnds(bool chain, bool spliced) => chain ? 1 : spliced ? RopeSystem.SplicedEfficiency : RopeSystem.KnottedEfficiency;
+
+        /// <summary>A rope as it bears when it is made fast at both ends. It gives as much for the same pull and breaks earlier.</summary>
+        public static RopeSpec MadeFast(RopeSpec s, bool spliced)
+        {
+            double k = AtItsEnds(s.Chain, spliced);
+            return new RopeSpec { Kind = s.Kind, Texture = s.Texture, Thickness = s.Thickness, KgPerBlock = s.KgPerBlock, Breaks = s.Breaks * k, Stretch = s.Stretch * k, Grip = s.Grip, Straight = s.Straight, Chain = s.Chain };
         }
 
         // ------------------------------------------------------------ 1. Diegetic RopeWerks Coil Stringing
@@ -385,8 +408,10 @@ namespace BridgeWerks
 
             int strands = ItemCoil.StrandsOf(slot.Itemstack);
             string coilCode = coil.Code.ToString();
-            double totalCoilLen = TotalMatchingCoilLength(by, slot, coilCode, strands);
+            bool spliced = ItemCoil.IsSpliced(slot.Itemstack);
+            double totalCoilLen = TotalMatchingCoilLength(by, slot, coilCode, strands, spliced);
             var spec = coil.SpecOf(slot.Itemstack);
+            var cable = MadeFast(spec, spliced);
 
             if (!activeStringing.TryGetValue(by.PlayerUID, out var sess))
             {
@@ -416,7 +441,8 @@ namespace BridgeWerks
                     Width = width,
                     WorldA = worldA,
                     CoilLength = totalCoilLen,
-                    Texture = spec.Texture
+                    Texture = spec.Texture,
+                    Cable = cable
                 };
                 activeStringing[by.PlayerUID] = sess;
                 SendPreview(by, sess);
@@ -466,6 +492,7 @@ namespace BridgeWerks
                     CoilCode = coilCode,
                     CoilStrands = strands,
                     CoilBlocksPerSide = neededOne,
+                    Spliced = spliced,
                     Stepped = stepped,
                     ItemsPerSlat = 0
                 };
@@ -478,13 +505,13 @@ namespace BridgeWerks
                     MaxSlopeCos = stepped ? 0.55 : 0.68,
                     HasHandrails = true,
                     HandrailHeight = 1.1,
-                    Cable = spec
+                    Cable = cable
                 };
                 var sp = Atlas.AddSpan(spanSpec, sess.EndAL, sess.EndAL, endB, endB, neededOne);
                 if (sp != null)
                 {
                     sp.Note = meta.Pack();
-                    ConsumeMatchingCoils(by, slot, coil, neededOne, strands);
+                    ConsumeMatchingCoils(by, slot, coil, neededOne, strands, spliced);
                     Sound("effect/ropestretch", worldB);
                     Tell(by, "vbridge-created", neededOne.ToString("0.#"));
                 }
@@ -599,17 +626,17 @@ namespace BridgeWerks
                 ? (isGrand ? Math.Round(chord * 1.008 + 0.06, 2) : Math.Round(chord * 1.015 + 0.08, 1))
                 : neededOne;
 
-            // Check if a first cable is already pending between these anchors
-            var pending = pendingFirstCables.FirstOrDefault(pc =>
-                (pc.AnchorA.Equals(sess.AnchorA) && pc.AnchorB.Equals(sel.Position)) ||
-                (pc.AnchorA.Equals(sel.Position) && pc.AnchorB.Equals(sess.AnchorA)));
-
-            if (pending != null)
+            // A first cable already hangs here, and this is the second
+            if (FirstCableBetween(sess.AnchorA, sess.PairedA, sel.Position, sibB) is { } first)
             {
-                pendingFirstCables.Remove(pending);
-                if (pending.PreviewRopeId != Guid.Empty) Atlas.RemoveRope(pending.PreviewRopeId);
-                double len = towers is { Count: >= 4 } ? deckSpanLen : Math.Max(pending.Length, neededOne);
-                CreateDeckSpan(by, slot, coil, neededOne, strands, spec, aL, aR, bL, bR, len, actualWidth, stepped, towers, backstays, isGrand, paint);
+                var was = CoilOf(first);
+                if (was != coil || was.StrandsOf(first) != strands || IsSpliced(first) != spliced)
+                {
+                    Err(by, "other-rope", was == null ? first.Spec.Kind : was.GetHeldItemName(was.Roll(first.Full, was.StrandsOf(first), IsSpliced(first))));
+                    return true;
+                }
+                double had = first.Full; Atlas.RemoveRope(first.Id);
+                CreateDeckSpan(by, slot, coil, neededOne, (had + neededOne) / 2, strands, spliced, cable, aL, aR, bL, bR, deckSpanLen, actualWidth, stepped, towers, backstays, isGrand, paint);
                 return true;
             }
 
@@ -617,31 +644,21 @@ namespace BridgeWerks
             double neededTwin = Math.Round(neededOne * 2.0, 1);
             if (by.WorldData.CurrentGameMode == EnumGameMode.Creative || totalCoilLen + 0.05 >= neededTwin)
             {
-                CreateDeckSpan(by, slot, coil, neededTwin, strands, spec, aL, aR, bL, bR, deckSpanLen, actualWidth, stepped, towers, backstays, isGrand, paint);
+                CreateDeckSpan(by, slot, coil, neededTwin, neededOne, strands, spliced, cable, aL, aR, bL, bR, deckSpanLen, actualWidth, stepped, towers, backstays, isGrand, paint);
                 return true;
             }
 
-            // Otherwise string the 1st cable and remember it until the player strings the 2nd coil!
-            var previewRope = Atlas.AddRope(spec, aL, bL, neededOne, neededOne);
-            pendingFirstCables.Add(new PendingFirstCable
-            {
-                AnchorA = sess.AnchorA,
-                AnchorB = sel.Position.Copy(),
-                EndAL = aL, EndAR = aR, EndBL = bL, EndBR = bR,
-                Spec = spec,
-                CoilCode = coilCode,
-                Strands = strands,
-                Length = neededOne,
-                Width = actualWidth,
-                PreviewRopeId = previewRope?.Id ?? Guid.Empty
-            });
-            ConsumeMatchingCoils(by, slot, coil, neededOne, strands);
+            // Otherwise string the 1st cable. It is an ordinary rope until the second one hangs beside it.
+            double fast = AtItsEnds(spec.Chain, spliced); aL.KnotFactor = fast; bL.KnotFactor = fast;
+            if (Atlas.AddRope(spec, aL, bL, neededOne, neededOne) is not { } rope) return true;
+            rope.Note = spliced ? HookOps.AddToken(HookOps.AddToken(FirstCable, HookOps.SpliceAToken), HookOps.SpliceBToken) : FirstCable;
+            ConsumeMatchingCoils(by, slot, coil, neededOne, strands, spliced);
             Sound("effect/ropestretch", worldB);
             Tell(by, "first-cable-strung", neededOne.ToString("0.#"));
             return true;
         }
 
-        void CreateDeckSpan(IServerPlayer by, ItemSlot slot, ItemCoil coil, double consumeBlocks, int strands, RopeSpec cableSpec,
+        void CreateDeckSpan(IServerPlayer by, ItemSlot slot, ItemCoil coil, double consumeBlocks, double blocksPerSide, int strands, bool spliced, RopeSpec cableSpec,
             RopeEnd aL, RopeEnd aR, RopeEnd bL, RopeEnd bR, double spanLength, double width, bool stepped,
             List<Vec3d> towers, List<Vec3d> backstays, bool isGrand, string paint)
         {
@@ -671,7 +688,8 @@ namespace BridgeWerks
                 DeckItemCode = "game:plank-oak",
                 CoilCode = coil.Code.ToString(),
                 CoilStrands = strands,
-                CoilBlocksPerSide = spanLength,
+                CoilBlocksPerSide = blocksPerSide,
+                Spliced = spliced,
                 Stepped = stepped,
                 ItemsPerSlat = width > 2.6 ? 3 : (width > 1.2 ? 2 : 1),
                 Towers = towers?.SelectMany(t => new[] { t.X, t.Y, t.Z }).ToArray(),
@@ -681,7 +699,7 @@ namespace BridgeWerks
             };
             sp.Note = meta.Pack();
 
-            ConsumeMatchingCoils(by, slot, coil, consumeBlocks, strands);
+            ConsumeMatchingCoils(by, slot, coil, consumeBlocks, strands, spliced);
             var endPos = WorldOf(bL) ?? by.Entity.Pos.XYZ;
             Sound("effect/ropestretch", endPos);
             string msgKey = isSuspension
@@ -746,7 +764,8 @@ namespace BridgeWerks
         bool LashSlat(IServerPlayer by, ItemSlot slot, ISpan span, int slatIndex, DeckMaterial mat)
         {
             if (slatIndex < 0 || slatIndex >= span.Stations || span.Planks[slatIndex]) return false;
-            var meta = SpanMeta.Unpack(span.Note);
+            var meta = DeckOf(by, span, by.Entity.Pos.XYZ);
+            if (slatIndex >= span.Stations || span.Planks[slatIndex]) return true;
             int widthBonus = span.Spec.Width > 2.8 ? 2 : (span.Spec.Width > 2.0 ? 1 : 0);
             int cost = Math.Max(1, mat.BaseItemsPerSlat + (mat.Kind is "stone" or "grate" ? (span.Spec.Width > 2.6 ? 1 : 0) : widthBonus));
             bool creative = by.WorldData.CurrentGameMode == EnumGameMode.Creative;
@@ -762,15 +781,17 @@ namespace BridgeWerks
                 slot.MarkDirty();
             }
 
-            // Record placed wood/bamboo/log/stone/grate look in metadata
+            // Every bay knows what lies in it
+            double kg = mat.KgPerBlock * (span.Spec.Width / 1.4);
+            meta.Lay(slatIndex, new DeckLot { Kind = mat.Kind, Texture = mat.Texture, Item = mat.ItemCode, Per = cost, Kg = kg });
             meta.DeckKind = mat.Kind;
             meta.DeckTexture = mat.Texture;
             meta.DeckItemCode = mat.ItemCode;
             meta.ItemsPerSlat = cost;
             span.Note = meta.Pack();
 
-            Atlas.SetSpanSlatMass(span.Id, mat.KgPerBlock * (span.Spec.Width / 1.4));
             Atlas.SetSpanSlat(span.Id, slatIndex, true);
+            Atlas.SetSpanSlatMass(span.Id, meta.MeanKg(span.Planks));
             span.SampleSurface((slatIndex + 0.5) / span.Stations, 0, out var at, out _, out _);
             string snd = mat.Kind == "stone" ? "block/rock-hit-pickaxe" : (mat.Kind == "grate" ? "block/anvil" : "block/planks");
             Sound(snd, at, 16, 0.95f + (float)(sapi.World.Rand.NextDouble() * 0.12));
@@ -836,10 +857,33 @@ namespace BridgeWerks
             if (!slacken && target < chord * 1.005) { Err(by, "taut-limit"); return true; }
             if (slacken && target > chord * 1.45) { Err(by, "slack-limit"); return true; }
 
+            span.Note = DeckOf(by, span, wA).Pack();
             Atlas.SetSpanLength(span.Id, Math.Round(target, 2));
+            DeckOf(by, span, wA);
             Sound("effect/ropestretch", wA, 14);
             Tell(by, slacken ? "slackened" : "tightened", target.ToString("0.#"));
             return true;
+        }
+
+        /// <summary>What lies in every bay of a bridge. With more rope there is room for another bay at the far end, and with less one has to come out and goes to whoever is at work. So the deck is always what somebody laid.</summary>
+        SpanMeta DeckOf(IServerPlayer by, ISpan span, Vec3d at)
+        {
+            var meta = SpanMeta.Unpack(span.Note); if (span.Spec.Style == SpanStyle.VBridge) return meta;
+            meta.Know(span.Planks, span.Spec.SlatKgPerBlock);
+            int n = span.Stations, was = meta.Bays.Length; if (n == was) return meta;
+
+            bool creative = by.WorldData.CurrentGameMode == EnumGameMode.Creative; var laid = meta.Bays.Select(c => c != '-').ToArray();
+            for (int i = n; i < was; i++)
+            {
+                if (meta.LotAt(i, laid) is { } lot && !creative) GiveBackItem(by, lot.Item, Math.Max(1, lot.Per), at);
+                if (meta.Lanterns?.Remove(i) == true && !creative) GiveBackLanterns(by, meta.LanternItemCode, meta.LanternAttrs, 1, at);
+            }
+            if (meta.Lanterns?.Count == 0) meta.Lanterns = null;
+            meta.Bays = n < was ? meta.Bays[..n] : meta.Bays.PadRight(n, '-');
+            span.Note = meta.Pack();
+            Atlas.SetSpanPlanks(span.Id, meta.Bays.Select(c => c != '-').ToArray());
+            if (span.Planks.Contains(true)) Atlas.SetSpanSlatMass(span.Id, meta.MeanKg(span.Planks));
+            return meta;
         }
 
         public bool OnAnchorDismantle(IServerPlayer by, BlockSelection sel)
@@ -848,12 +892,12 @@ namespace BridgeWerks
             if (sel.Position.dimension == 0 && !sapi.World.Claims.TryAccess(by, sel.Position, EnumBlockAccessFlags.Use)) return false;
 
             // Cancel pending first cable if any
-            var pending = pendingFirstCables.FirstOrDefault(pc => pc.AnchorA.Equals(sel.Position) || pc.AnchorB.Equals(sel.Position));
-            if (pending != null)
+            if (FirstCableAt(sel.Position) is { } first)
             {
-                pendingFirstCables.Remove(pending);
-                if (pending.PreviewRopeId != Guid.Empty) Atlas.RemoveRope(pending.PreviewRopeId);
-                GiveBackCoil(by, pending.CoilCode, pending.Length, pending.Strands);
+                var far = TiedTo(first.A, sel.Position, Atlas) ? first.B : first.A;
+                if (far is { Tie: RopeTie.World, Cell: { } fc } && !sapi.World.Claims.TryAccess(by, fc, EnumBlockAccessFlags.Use)) return true;
+                Atlas.RemoveRope(first.Id);
+                if (CoilOf(first) is { } kind && by.WorldData.CurrentGameMode != EnumGameMode.Creative) GiveBackCoil(by, first.Spec.Kind, first.Full, kind.StrandsOf(first), IsSpliced(first));
                 Tell(by, "dismantled");
                 return true;
             }
@@ -876,8 +920,8 @@ namespace BridgeWerks
                 return true;
             }
 
-            var meta = SpanMeta.Unpack(span.Note);
-            int plankCount = span.Spec.Style == SpanStyle.VBridge ? 0 : span.Planks.Count(p => p);
+            var meta = DeckOf(by, span, by.Entity.Pos.XYZ);
+            var deck = span.Spec.Style == SpanStyle.VBridge ? new List<DeckLot>() : Enumerable.Range(0, span.Stations).Select(i => meta.LotAt(i, span.Planks)).Where(l => l != null).ToList();
             int cables = span.Spec.Style == SpanStyle.VBridge ? 1 : 2;
             var dropAt = WorldOf(span.ALeft) ?? by.Entity.Pos.XYZ;
 
@@ -887,12 +931,11 @@ namespace BridgeWerks
             {
                 // Return coils (automatically splits >100m spliced spans into clean RopeWerks coil stacks!)
                 for (int c = 0; c < cables; c++)
-                    GiveBackCoil(by, meta.CoilCode, meta.CoilBlocksPerSide > 0 ? meta.CoilBlocksPerSide : span.Length, meta.CoilStrands);
+                    GiveBackCoil(by, meta.CoilCode, meta.CoilBlocksPerSide > 0 ? meta.CoilBlocksPerSide : span.Length, meta.CoilStrands, meta.Spliced);
 
                 // Return lashed planks/stone/grate
-                int totalItems = plankCount * Math.Max(1, meta.ItemsPerSlat);
-                if (totalItems > 0 && !string.IsNullOrEmpty(meta.DeckItemCode))
-                    GiveBackItem(by, meta.DeckItemCode, totalItems, dropAt);
+                foreach (var kind in deck.GroupBy(l => l.Item))
+                    GiveBackItem(by, kind.Key, kind.Sum(l => Math.Max(1, l.Per)), dropAt);
 
                 // Return hung bridge lanterns (preserving material/lining/glass attributes)
                 if (meta.Lanterns is { Count: > 0 })
@@ -940,7 +983,7 @@ namespace BridgeWerks
             }
         }
 
-        void GiveBackCoil(IServerPlayer by, string code, double blocks, int strands)
+        void GiveBackCoil(IServerPlayer by, string code, double blocks, int strands, bool spliced)
         {
             if (string.IsNullOrEmpty(code) || blocks < 0.5) return;
             if (sapi.World.GetItem(new AssetLocation(code)) is not ItemCoil coil) return;
@@ -949,7 +992,7 @@ namespace BridgeWerks
             while (rem >= 0.5)
             {
                 double chunk = Math.Min(ItemCoil.Longest, Math.Round(rem, 1));
-                var st = coil.Roll(chunk, clampedStrands);
+                var st = coil.Roll(chunk, clampedStrands, spliced);
                 if (!by.InventoryManager.TryGiveItemstack(st, true))
                     sapi.World.SpawnItemEntity(st, by.Entity.Pos.XYZ.AddCopy(0, 0.5, 0));
                 rem -= chunk;
@@ -1025,14 +1068,18 @@ namespace BridgeWerks
             {
                 if (span.Spec.Style == SpanStyle.VBridge || !span.Planks[pkt.SlatIndex]) return;
                 if (slot?.Itemstack?.Collectible?.GetTool(slot) != EnumTool.Axe) return;
+                var meta = DeckOf(by, span, at);
+                if (pkt.SlatIndex >= span.Stations || !span.Planks[pkt.SlatIndex]) return;
+                var lot = meta.LotAt(pkt.SlatIndex, span.Planks);
+                meta.Lift(pkt.SlatIndex);
+                span.Note = meta.Pack();
                 Atlas.SetSpanSlat(span.Id, pkt.SlatIndex, false);
+                if (span.Planks.Contains(true)) Atlas.SetSpanSlatMass(span.Id, meta.MeanKg(span.Planks));
                 if (by.WorldData.CurrentGameMode != EnumGameMode.Creative)
                 {
                     slot.Itemstack.Collectible.DamageItem(sapi.World, by.Entity, slot);
                     slot.MarkDirty();
-                    var meta = SpanMeta.Unpack(span.Note);
-                    if (!string.IsNullOrEmpty(meta.DeckItemCode))
-                        GiveBackItem(by, meta.DeckItemCode, Math.Max(1, meta.ItemsPerSlat), at);
+                    if (lot != null) GiveBackItem(by, lot.Item, Math.Max(1, lot.Per), at);
                 }
                 Sound("block/planks", at, 16, 0.8f);
                 Tell(by, "slat-removed", span.Planks.Count(p => p), span.Stations);
@@ -1041,18 +1088,22 @@ namespace BridgeWerks
 
         // ------------------------------------------------------------ 6. Strain Audio & Physics Events
 
+        /// <summary>From this share of its strength on a bridge creaks, and from the second on single strands part.</summary>
+        public const double Creaks = .7, Parts = .9;
+
         void ServerTick(float dt)
         {
             if (Atlas == null) return;
             long now = sapi.World.ElapsedMilliseconds;
             foreach (var sp in Atlas.Spans)
             {
-                if (sp.State != SpanState.Intact || sp.Strain < 0.62) continue;
-                if (lastCreakMs.TryGetValue(sp.Id, out long prev) && now - prev < (sp.Strain > 0.85 ? 700 : 1600)) continue;
+                if (sp.State != SpanState.Intact || sp.Strain < Creaks) continue;
+                if (lastCreakMs.TryGetValue(sp.Id, out long prev) && now - prev < (sp.Strain > Parts ? 600 : 1600)) continue;
                 lastCreakMs[sp.Id] = now;
                 var pts = sp.LeftPoints;
-                var mid = pts[pts.Count / 2];
-                Sound("block/woodcreak_1", mid, 24, 0.85f + (float)Math.Min(0.4, (sp.Strain - 0.6) * 0.9));
+                Sound("block/woodcreak_1", pts[pts.Count / 2], 24, 0.85f + (float)Math.Min(0.4, (sp.Strain - 0.6) * 0.9));
+                // The pull is hardest at the posts, so that is where the first strands part.
+                if (sp.Strain > Parts) Sound(sp.Spec.Cable?.Chain == true ? "effect/anvilhit1" : "effect/roperip", sapi.World.Rand.Next(2) == 0 ? pts[0] : pts[^1], 24, 1.5f, .35f);
             }
             // Cancel preview if player put away their RopeWerks coil
             foreach (var uid in activeStringing.Keys.ToList())
