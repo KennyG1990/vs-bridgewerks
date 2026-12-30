@@ -247,6 +247,9 @@ namespace BridgeRobot
             Posts(2, 20); foreach (var p in new[] { A(2), B(2, 20) }) { for (int i = 1; i < 5; i++) Set("game:log-placed-oak-ud", p.AddCopy(0, i, 0)); Set("bridgewerks:saddle-east", p.AddCopy(0, 5, 0)); }
             var p2 = New(Coil("flax", 50)); var had2 = Has(p2); var s2 = String(p2, 2, 20);
             Check("saddles above both posts make it a suspension bridge", s2?.Spec.Style == SpanStyle.Suspension, $"{s2?.Spec.Style}, told: {p2.Last}");
+            { // Where the bank ends, half a block from the knots, feet have to get onto it from the ground. Atlas Core lifts them by at most .77.
+              double foot = A(2).InternalY, west = 9, east = 9; if (s2?.SampleSurface(.5 / 20, 0, out var w2, out _, out _) == true) west = w2.Y - foot; if (s2?.SampleSurface(19.5 / 20, 0, out var e2, out _, out _) == true) east = e2.Y - foot;
+              Check("one walks onto its deck without a jump", west is > .3 and < .74 && east is > .3 and < .74, $"at the edges of the banks it is {west:0.00} and {east:0.00} above the ground"); }
 
             // --- lane 3: spliced ends stay spliced
             Posts(3, 10); var p3 = New(Coil("flax", 30, 1, true)); var had3 = Has(p3); var s3 = String(p3, 3, 10);
