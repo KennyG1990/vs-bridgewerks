@@ -151,35 +151,17 @@ namespace BridgeWerks
         }
 
         /// <summary>The second post of a bank: the nearest one 1 to 4 blocks beside the first at the same height. A post of somebody who does not let this player build there is none.</summary>
-        BlockPos FindSiblingAnchor(IServerPlayer by, BlockPos pos, BlockPos not = null) => SiblingOf(sapi.World.BlockAccessor, pos, p => (not is null || !p.Equals(not)) && (p.dimension != 0 || sapi.World.Claims.TestAccess(by, p, EnumBlockAccessFlags.BuildOrBreak) == EnumWorldAccessResponse.Granted));
+        BlockPos FindSiblingAnchor(IServerPlayer by, BlockPos pos, BlockPos other = null) => SiblingOf(sapi.World.BlockAccessor, pos, other, p => MayStand(by, p));
+        bool MayStand(IServerPlayer by, BlockPos p) => p.dimension != 0 || sapi.World.Claims.TestAccess(by, p, EnumBlockAccessFlags.BuildOrBreak) == EnumWorldAccessResponse.Granted;
 
-        /// <summary>
-        /// Of all posts that stand close together the two nearest to each other are a bank, then the next two, and so on. So across a narrow gap no post is taken for a neighbour that belongs to the other bank,
-        /// and it does not matter from which post one asks. Two banks that are nearer to each other than their posts are apart cannot be told from two others.
-        /// </summary>
-        internal static BlockPos SiblingOf(IBlockAccessor ba, BlockPos pos, System.Func<BlockPos, bool> may = null)
-        {
-            var all = new List<BlockPos> { pos.Copy() };
-            for (int i = 0; i < all.Count && all.Count < 16; i++)
-                for (int dx = -4; dx <= 4; dx++)
-                    for (int dz = -4; dz <= 4; dz++)
-                    {
-                        var at = all[i].AddCopy(dx, 0, dz);
-                        if (Apart(all[i], at) is >= .9 and <= 4.2 && ba.GetBlock(at) is BlockAnchor && may?.Invoke(at) != false && !all.Contains(at)) all.Add(at);
-                    }
-            var pairs = new List<(BlockPos A, BlockPos B, double Far)>();
-            for (int i = 0; i < all.Count; i++) for (int k = i + 1; k < all.Count; k++) if (Apart(all[i], all[k]) is <= 4.2 and var far) pairs.Add(all[i].X < all[k].X || all[i].X == all[k].X && all[i].Z < all[k].Z ? (all[i], all[k], far) : (all[k], all[i], far));
-            var taken = new HashSet<BlockPos>();
-            foreach (var (a, b, _) in pairs.OrderBy(p => p.Far).ThenBy(p => p.A.X).ThenBy(p => p.A.Z).ThenBy(p => p.B.X).ThenBy(p => p.B.Z))
-            {
-                if (taken.Contains(a) || taken.Contains(b)) continue;
-                if (a.Equals(pos)) return b;
-                if (b.Equals(pos)) return a;
-                taken.Add(a); taken.Add(b);
-            }
-            return null;
-        }
-        static double Apart(BlockPos a, BlockPos b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
+        /// <summary>The second post of a bank at the same height. Whoever knows the post at the other end of the rope says it, so that over a narrow gap none of the other bank is taken.</summary>
+        internal static BlockPos SiblingOf(IBlockAccessor ba, BlockPos pos, BlockPos other = null, System.Func<BlockPos, bool> may = null)
+            => Banks.Beside((pos.X, pos.Z), other is not null && other.Y == pos.Y && other.dimension == pos.dimension ? (other.X, other.Z) : null, PostsAt(ba, pos, may)) is { } at ? new BlockPos(at.X, pos.Y, at.Z, pos.dimension) : null;
+
+        static bool SameBank(IBlockAccessor ba, BlockPos a, BlockPos b, System.Func<BlockPos, bool> may) => a.Y == b.Y && a.dimension == b.dimension && Banks.One((a.X, a.Z), (b.X, b.Z), PostsAt(ba, a, may));
+
+        static System.Func<(int X, int Z), bool> PostsAt(IBlockAccessor ba, BlockPos level, System.Func<BlockPos, bool> may)
+            => p => new BlockPos(p.X, level.Y, p.Z, level.dimension) is var at && ba.GetBlock(at) is BlockAnchor && may?.Invoke(at) != false;
 
         /// <summary>Scans 2..64 blocks above an anchor (checking exact column first, then +-1 block laterally for outer tower legs) for a Suspension or Grand Cable Saddle.</summary>
         bool TryFindOverheadSaddle(BlockPos anchorPos, out Vec3d saddleWorld, out bool isGrand, out string paint)
@@ -365,10 +347,10 @@ namespace BridgeWerks
             && (!Loaded(s.AnchorA) || sapi.World.BlockAccessor.GetBlock(s.AnchorA) is BlockAnchor);
 
         /// <summary>The second post of the bank a rope was begun at. It can come and go while the rope is in tow, so it is looked up again when the rope arrives.</summary>
-        void PairUp(IServerPlayer by, StringingSession s)
+        void PairUp(IServerPlayer by, StringingSession s, BlockPos other = null)
         {
             // On the other side of a long gap that bank may not be loaded any more. Then what stood there last still counts.
-            if (Loaded(s.AnchorA) && (s.PairedA == null || Loaded(s.PairedA))) s.PairedA = FindSiblingAnchor(by, s.AnchorA);
+            if (Loaded(s.AnchorA) && (s.PairedA == null || Loaded(s.PairedA))) s.PairedA = FindSiblingAnchor(by, s.AnchorA, other);
             foreach (var post in new[] { s.AnchorA, s.PairedA })
                 if (post != null && Loaded(post)) { if (TryFindOverheadSaddle(post, out var over, out bool grand, out string paint)) s.Saddles[post.Copy()] = (over, grand, paint); else s.Saddles.Remove(post); }
             s.EndAR = s.PairedA == null ? s.EndAL : AnchorEnd(s.PairedA);
@@ -526,11 +508,11 @@ namespace BridgeWerks
                 Tell(by, "cancelled");
                 return true;
             }
-            PairUp(by, sess);
+            PairUp(by, sess, sel.Position);
             (sess.CoilCode, sess.Strands, sess.Texture, sess.Cable) = (coilCode, strands, spec.Texture, cable);      // what they arrive with is what it is built from
             sess.CoilLength = totalCoilLen;
             SendPreview(by, sess);
-            if (sess.PairedA?.Equals(sel.Position) == true) { Err(by, "same-bank"); return true; }
+            if (SameBank(sapi.World.BlockAccessor, sess.AnchorA, sel.Position, p => MayStand(by, p))) { Err(by, "same-bank"); return true; }
 
             var endB = AnchorEnd(sel.Position);
             var worldB = WorldOf(endB);
@@ -592,8 +574,7 @@ namespace BridgeWerks
                 return true;
             }
 
-            var sibB = FindSiblingAnchor(by, sel.Position);
-            if (sibB != null && (sibB.Equals(sess.AnchorA) || sibB.Equals(sess.PairedA))) sibB = null;
+            var sibB = FindSiblingAnchor(by, sel.Position, sess.AnchorA);
             var lay = LayOut(sess.AnchorA, sess.PairedA, sel.Position, sibB, worldA2, worldB, sess.Width, sess.Saddles);
 
             // A first cable already hangs here, strung before or tied by hand, and this is the second. A thinner rope that only helped somebody across may stay.
@@ -786,7 +767,6 @@ namespace BridgeWerks
                     Err(by, "bank-out-of-sight");
                     return null;
                 }
-                // Over a small gap the other bank is near enough to be taken for the second post of this one.
                 var post2 = FindSiblingAnchor(by, post, far); var far2 = FindSiblingAnchor(by, far, post);
                 if (RopesBetween(post, post2, far, far2).FirstOrDefault(r => r.Id != one.Id && Alike(r, coil, strands, spliced)) is not { } two) continue;
                 if (!MayWork(by, one.A, one.B, two.A, two.B) || InUse(by, one) || InUse(by, two)) return null;
