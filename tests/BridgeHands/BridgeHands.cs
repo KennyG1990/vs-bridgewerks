@@ -150,9 +150,11 @@ namespace BridgeHands
 
         // ------------------------------------------------------------ the canyons, always at the same places, so that they are found again after loading
 
-        int x0, z0, top, gap;
+        int x0, z0, top, gap, deeper;
+        /// <summary>Where one looks at a post. Of one that stands in the ground only the top is seen.</summary>
+        Vec3d Head(BlockPos p) => new(p.X + .5, p.Y + (deeper > 0 ? .97 : .6), p.Z + .5);
         // two posts on each bank, one block to each side of the line that is walked
-        BlockPos West => new(x0, top + 1, z0 - 1, 0); BlockPos East => new(x0 + gap, top + 1, z0 - 1, 0); static BlockPos Two(BlockPos post) => post.AddCopy(0, 0, 2);
+        BlockPos West => new(x0, top + 1 - deeper, z0 - 1, 0); BlockPos East => new(x0 + gap, top + 1 - deeper, z0 - 1, 0); static BlockPos Two(BlockPos post) => post.AddCopy(0, 0, 2);
         Vec3d P(double x, double z, double up = 1) => new(x0 + x, top + up, z0 + z);
         ISpan Bridge => BridgeSystem.FindSpansAt(Seen, West).FirstOrDefault();
         /// <summary>Round the back of the canyon, from one bank to the other.</summary>
@@ -161,7 +163,7 @@ namespace BridgeHands
         /// <summary>To the canyon of this part. With "dig" it is made first, and the player stands on its west bank.</summary>
         IEnumerable<double> Site(int row, int wide, bool dig = true)
         {
-            Tidy(); var sp = Yard.Sapi.World.DefaultSpawnPosition.XYZInt; (x0, z0, gap) = (sp.X + 16, sp.Z + row * 24, wide); bool there = false;
+            Tidy(); deeper = 0; var sp = Yard.Sapi.World.DefaultSpawnPosition.XYZInt; (x0, z0, gap) = (sp.X + 16, sp.Z + row * 24, wide); bool there = false;
             foreach (var w in Server(() => Yard.Sapi.WorldManager.LoadChunkColumnPriority((x0 - 40) >> 5, (z0 - 40) >> 5, (x0 + wide + 40) >> 5, (z0 + 40) >> 5, new ChunkLoadOptions { KeepLoaded = true, OnLoaded = () => there = true }))) yield return w; for (int i = 0; i < 300 && !there; i++) yield return .1;
             foreach (var w in Server(() =>
             {
@@ -186,7 +188,7 @@ namespace BridgeHands
             foreach (var w in Take(slot)) yield return w; for (int k = 0; k < 4 && capi.World.BlockAccessor.GetBlock(at) is not BlockAnchor; k++) { Look(new Vec3d(at.X + .5, at.Y - .02, at.Z + .5)); yield return .25; foreach (var w in Click()) yield return w; }
             Check("a click sets the post", capi.World.BlockAccessor.GetBlock(at) is BlockAnchor, $"{capi.World.BlockAccessor.GetBlock(at).Code}, looking at {Aim}");
         }
-        IEnumerable<double> OnPost(BlockPos at, string with = null) { Look(new Vec3d(at.X + .5, at.Y + .6, at.Z + .5)); yield return .25; if (Aim != capi.World.BlockAccessor.GetBlock(at).Code.ToString()) Log($"  not looking at the post but at {Aim}"); foreach (var w in Click(with)) yield return w; yield return .3; }
+        IEnumerable<double> OnPost(BlockPos at, string with = null) { Look(Head(at)); yield return .25; if (Aim != capi.World.BlockAccessor.GetBlock(at).Code.ToString()) Log($"  not looking at the post but at {Aim}"); foreach (var w in Click(with)) yield return w; yield return .3; }
 
         /// <summary>Posts on both banks and the coil from one to the other, with a walk round the canyon in between.</summary>
         IEnumerable<double> StringIt(int posts, int coil, string shot = null, string with = null)
@@ -199,7 +201,7 @@ namespace BridgeHands
             for (int i = 0; i < 30 && Bridge == null; i++) yield return .1;
         }
 
-        IEnumerable<double> FeedAll(BlockPos post, int slot, int most = 60) { foreach (var w in Take(slot)) yield return w; for (int k = 0; k < most && Bridge is { State: SpanState.Intact } b && b.Planks.Contains(false) && !Hand.Empty; k++) { Look(new Vec3d(post.X + .5, post.Y + .6, post.Z + .5)); if (k == 0) yield return .3; foreach (var w in Press(.05)) yield return w; } }
+        IEnumerable<double> FeedAll(BlockPos post, int slot, int most = 60) { foreach (var w in Take(slot)) yield return w; for (int k = 0; k < most && Bridge is { State: SpanState.Intact } b && b.Planks.Contains(false) && !Hand.Empty; k++) { Look(Head(post)); if (k == 0) yield return .3; foreach (var w in Press(.05)) yield return w; } }
 
         sealed class Trip { public double Time, Lowest = 99, Rough, Fastest, Strain, Off; public bool Over; public int Stuck, Air, Pictures; public float Hurt; }
         readonly Trip trip = new();
@@ -352,14 +354,14 @@ namespace BridgeHands
             foreach (var (row, high, shot) in new[] { (10, 3, "w1-low-towers"), (12, 9, "w2-tall-towers") })
             {
                 foreach (var w in Site(row, 20)) yield return w;
-                // the second post stands two blocks beside the first, or three, and between them lies a slab for a step
-                int apart = high < 5 ? 2 : 3; foreach (var w in Server(() => { var ba = Yard.Sapi.World.BlockAccessor; foreach (var bank in new[] { West, East }) { foreach (var p in new[] { bank, bank.AddCopy(0, 0, apart) }) { ba.SetBlock(Yard.Id("bridgewerks:anchor-east"), p); for (int i = 1; i < high; i++) ba.SetBlock(Yard.Id("game:log-placed-oak-ud"), p.UpCopy(i)); ba.SetBlock(Yard.Id("bridgewerks:saddle-east"), p.UpCopy(high)); } for (int k = 1; k < apart; k++) ba.SetBlock(Yard.Id("game:plankslab-oak-down-free"), bank.AddCopy(0, 0, k)); } })) yield return w;
+                // the second post stands two blocks beside the first, or three, and all of them a block deeper than the ground
+                int apart = high < 5 ? 2 : 3; deeper = 1; foreach (var w in Server(() => { var ba = Yard.Sapi.World.BlockAccessor; foreach (var bank in new[] { West, East }) { foreach (var p in new[] { bank, bank.AddCopy(0, 0, apart) }) { ba.SetBlock(Yard.Id("bridgewerks:anchor-east"), p); for (int i = 1; i < high; i++) ba.SetBlock(Yard.Id("game:log-placed-oak-ud"), p.UpCopy(i)); ba.SetBlock(Yard.Id("bridgewerks:saddle-east"), p.UpCopy(high)); }} })) yield return w;
                 foreach (var w in Give(("ropewerks:coil-flax*30", 1), ("ropewerks:coil-flax*30", 1), ("game:plank-oak", 64), ("game:plank-oak", 64))) yield return w; foreach (var w in Take(0)) yield return w; foreach (var w in OnPost(West)) yield return w; foreach (var w in Round(true)) yield return w; Look(P(1, .5, 1.2)); yield return .3; string walking = Hint;
-                Look(new Vec3d(East.X + .5, East.Y + .6, East.Z + .5)); yield return .5; string there = Hint; foreach (var w in Shot(shot + "-hint", true)) yield return w; foreach (var w in OnPost(East)) yield return w; for (int i = 0; i < 30 && Bridge == null; i++) yield return .1;
+                Look(Head(East)); yield return .5; string there = Hint; foreach (var w in Shot(shot + "-hint", true)) yield return w; foreach (var w in OnPost(East)) yield return w; for (int i = 0; i < 30 && Bridge == null; i++) yield return .1;
                 Check($"towers of {high} make a suspension bridge", Bridge is { Spec.Style: SpanStyle.Suspension }, $"{Bridge?.Spec.Style.ToString() ?? "nothing hangs there"}, told: {told.LastOrDefault()}, on the way over: {walking}, at the other post: {there}"); if (Bridge == null) continue;
-                foreach (var w in FeedAll(East, 2)) yield return w; foreach (var w in FeedAll(East, 3)) yield return w; Check("its deck is fed from the post", Bridge.Planks.All(p => p), $"{Bridge.Planks.Count(p => p)} of {Bridge.Stations}, {Bridge.Spec.Width:0.0} wide, {128 - Count("game:plank")} planks"); foreach (var w in Take(9)) yield return w; yield return 2; Look(new Vec3d(East.X + .5, East.Y + .6, East.Z + .5)); yield return .8; Log($"the post says: {Post(East)}"); foreach (var w in Shot(shot + "-post", true)) yield return w;
+                foreach (var w in FeedAll(East, 2)) yield return w; foreach (var w in FeedAll(East, 3)) yield return w; Check("its deck is fed from the post", Bridge.Planks.All(p => p), $"{Bridge.Planks.Count(p => p)} of {Bridge.Stations}, {Bridge.Spec.Width:0.0} wide, {128 - Count("game:plank")} planks"); foreach (var w in Take(9)) yield return w; yield return 2; Look(Head(East)); yield return .8; Log($"the post says: {Post(East)}"); foreach (var w in Shot(shot + "-post", true)) yield return w;
                 foreach (var w in Way(P(gap + 3, -4), P(gap + 3, -8))) yield return w; Look(P(9, .5, high < 5 ? .5 : 3)); foreach (var w in Shot(shot)) yield return w; foreach (var w in Way(P(gap + 3, -4), P(gap + 2.2, .5))) yield return w;
-                var t = new Trip(); foreach (var w in Over(false, false, t, _ => Half(shot + "-deck"))) yield return w; Check($"over it on foot, from the slab between its posts, towers of {high}", t.Over && t.Hurt <= 0 && t.Stuck <= 1, $"{Told(t)}");
+                var t = new Trip(); foreach (var w in Over(false, false, t, _ => Half(shot + "-deck"))) yield return w; Check($"over it on foot, its posts a block deeper than the ground, towers of {high}", t.Over && t.Hurt <= 0 && t.Stuck <= 1, $"{Told(t)}");
             }
         }
 
