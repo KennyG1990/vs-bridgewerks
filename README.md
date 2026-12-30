@@ -152,7 +152,7 @@ Cable strengths come directly from **RopeWerks**, with 1–3 laid strands and wi
 
 - **Vintage Story** `1.22.8+`
 - **[Atlas Core](https://github.com/KennyG1990/vs-atlas-core)** (`atlasphysics` `0.3.0-rc.11+` with `ISpan` support)
-- **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks` `0.1.0-rc.9+`)
+- **[RopeWerks](https://github.com/KennyG1990/vs-ropewerks)** (`ropewerks` `0.1.0-rc.10+`)
 
 ---
 
