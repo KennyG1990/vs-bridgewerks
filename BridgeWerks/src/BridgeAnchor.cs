@@ -74,8 +74,10 @@ namespace BridgeWerks
                 var ropes = BridgeSystem.RopesAt(atlas, Api.World, Pos).ToList();
                 foreach (var r in ropes) if (Api.World.GetItem(new AssetLocation(r.Spec.Kind)) is ItemCoil c) dsc.AppendLine(c.GetHeldItemName(c.Roll(r.Full, c.StrandsOf(r), HookOps.HasSplice(r, false) && HookOps.HasSplice(r, true))));
                 // The second one may be tied to the other post of this bank.
-                int all = ropes.Concat(BridgeSystem.RopesAt(atlas, Api.World, BridgeSystem.SiblingOf(Api.World.BlockAccessor, Pos))).DistinctBy(r => r.Id).Count();
+                var beside = BridgeSystem.SecondPost(Api.World.BlockAccessor, Pos);
+                int all = ropes.Concat(BridgeSystem.RopesAt(atlas, Api.World, beside)).DistinctBy(r => r.Id).Count();
                 dsc.AppendLine(Lang.Get(ropes.Count == 0 ? "bridgewerks:hint-anchor-string" : all == 1 ? "bridgewerks:info-one-rope" : "bridgewerks:info-more-ropes"));
+                if (beside == null) dsc.AppendLine(Lang.Get("bridgewerks:info-one-post"));
                 return;
             }
             foreach (var sp in attached) Describe(sp, dsc);
