@@ -1,5 +1,5 @@
 """Plays BridgeWerks in the real game window (the editor without a screen), with keys and mouse, as a survival player. Needs the vs-live repository beside this one.
-Usage: hands.py ten,thirty,... [build]. The parts run one after the other in one world: make, ten, thirty, lead, snap, cut, chain, towers, reload (loads the world again), after (the bridge of ten), hangs (the cut one), down.
+Usage: hands.py ten,thirty,... [build]. The parts run one after the other in one world: make, ten, thirty, lead, snap, cut, chain, towers, reload (closes the game and starts it again in the same world), after (the bridge of ten), hangs (the cut one), down.
 VSLIVE_ROOT points at the editor, ATLAS_CORE and ROPEWERKS at the sources to build against, CLIENT_PORT and SIZE=1280x720 are optional. Pictures and logs end up in run/hands."""
 import importlib.util, json, os, re, shutil, subprocess, sys, time, uuid, zipfile
 from pathlib import Path
@@ -59,14 +59,25 @@ def settle():
     ask("viewport", {"mode": "free", "cameraMode": "firstperson"}); time.sleep(2)
 
 wide, high = os.environ.get("SIZE", "1280x720").split("x"); start = subprocess.STARTUPINFO(); start.dwFlags |= subprocess.STARTF_USESHOWWINDOW; start.wShowWindow = 4
-ed = subprocess.Popen([str(ROOT / "bin/VsLive.Editor.exe"), "--headless", "--play", "--width", wide, "--height", high, "--api-port", str(h.G), "--world", world, "--mod", str(blank)], cwd=ROOT, env=env, startupinfo=start)
+def begin():
+    global ed
+    ed = subprocess.Popen([str(ROOT / "bin/VsLive.Editor.exe"), "--headless", "--play", "--width", wide, "--height", high, "--api-port", str(h.G), "--world", world, "--mod", str(blank)], cwd=ROOT, env=env, startupinfo=start)
+    h.wait(lambda: h.editor("state").get("pid") == ed.pid, 120); settle()
+
+errs = set()
+def errors():
+    """The game begins new logs when it starts, so they are read before that and at the end."""
+    for f in ("client-main.log", "server-main.log"):
+        at = run / "data/Logs" / f
+        if at.exists(): errs.update(l[20:320] for l in at.read_text("utf-8", "replace").splitlines() if re.search(r"\[(Error|Fatal)\]", l))
+
+ed = None
 try:
-    h.wait(lambda: h.editor("state").get("pid") == ed.pid, 120)
-    settle(); say("in world"); seen = 0
+    begin(); say("in world"); seen = 0
     for part in parts:
         say("----", part)
         if part == "reload":
-            ask("world/reload", {}); settle(); say("the world is loaded again"); continue
+            cb1.stop_and_close_editor(ed.pid); errors(); begin(); say("the game has been closed and started again"); continue
         lines = lambda: [l.split("[hands] ", 1)[1] for l in log.read_text("utf-8", "replace").splitlines() if "[hands] " in l] if log.exists() else []
         # the log may have been started anew with the world
         seen = min(seen, len(lines())); ask("command", {"text": ".hands " + part}); end = time.time() + 420; done = False
@@ -87,6 +98,6 @@ finally:
         q = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*" + run.name + "*' -and $_.Name -like 'VsLive.E*' } | ForEach-Object { taskkill /F /PID $_.ProcessId }"
         print(subprocess.run(["powershell", "-NoProfile", "-Command", q], capture_output=True, text=True).stdout)
     for n in ("clientsettings.json", "clientsettings.json.bkp", "clientsettings.bkp"): (run / "data" / n).unlink(missing_ok=True)   # these copies hold sign-in data
-    errs = {l[20:320] for f in ("client-main.log", "server-main.log") if (run / "data/Logs" / f).exists() for l in (run / "data/Logs" / f).read_text("utf-8", "replace").splitlines() if re.search(r"\[(Error|Fatal)\]", l)}
+    errors()
     say("FAIL" if errs else "PASS", "no errors in the logs of the game:", len(errs)); print("\n".join(sorted(errs)[:12])); print("pictures:", shots)
 sys.exit(not good)
