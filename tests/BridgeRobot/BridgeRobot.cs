@@ -227,7 +227,7 @@ namespace BridgeRobot
 
         IEnumerable<double> All()
         {
-            foreach (var w in Ground(69)) yield return w; Blow("still"); yield return 1;
+            foreach (var w in Ground(70)) yield return w; Blow("still"); yield return 1;
             Recipes();
             int id = 900001; Somebody New(params ItemStack[] what) { var p = Person("robot" + id, id++); Fill(p, what); return p; }
 
@@ -451,6 +451,12 @@ namespace BridgeRobot
             { Posts(67, 10); var p = New(Coil("flax", 24, 1, true)); var s = String(p, 67, 10); double each = s.Length; var rest = Has(p); atlas.PartRope(s.LeftRopeId, each * .4); yield return 1.5; var hurt = s.State; bridges.OnAnchorDismantle(p.Player, At(A(67))); var now = Has(p);
               double Got(bool spliced) => now.Where(k => k.Key.EndsWith("spliced") == spliced).Sum(k => k.Value) - rest.Where(k => k.Key.EndsWith("spliced") == spliced).Sum(k => k.Value);
               Check("a bridge with one torn rope gives back that one without its splices", hurt == SpanState.LeftCut && Math.Abs(Got(true) - each) < .11 && Math.Abs(Got(false) - each) < .11, $"{hurt}, {each:0.0} blocks a side; before {Line(rest)}; after {Line(now)}"); }
+
+            // --- lane 69: a bridge between towers loses a post and gets a new one. The towers stand outside the posts, so that they stay
+            { Posts(69, 10); foreach (var q in new[] { A(69).AddCopy(0, 0, -1), Two(A(69)).AddCopy(0, 0, 1), B(69, 10).AddCopy(0, 0, -1), Two(B(69, 10)).AddCopy(0, 0, 1) }) { for (int i = -1; i < 4; i++) Set("game:rock-granite", q.AddCopy(0, i, 0)); Set("bridgewerks:saddle-east", q.AddCopy(0, 4, 0)); }
+              var p = New(Coil("flax", 40)); var s = String(p, 69, 10); string Knots() => s == null ? "none" : string.Join(" ", new[] { s.ALeft, s.ARight, s.BLeft, s.BRight }.Select(e => (e.At.Y - e.Cell.Y).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)));
+              string before = Knots(); yield return 2; sapi.World.BlockAccessor.SetBlock(0, Two(A(69))); yield return 3; var hurt = s?.State; Set("bridgewerks:anchor-east", Two(A(69))); Coils(p, A(69)); Coils(p, B(69, 10)); yield return 5;
+              Check("a new rope between towers is tied as high as the other one", s?.Spec.Style == SpanStyle.Suspension && hurt is SpanState.LeftCut or SpanState.RightCut && s.State == SpanState.Intact && before == Knots() && before.Split(' ').Distinct().Count() == 1, $"{s?.Spec.Style}, {hurt} without the post, then {s?.State}; the knots above the foot of their posts before {before}, after {Knots()}; told: {p.Last}"); }
 
             // --- lane 68: two ropes tied by hand from one post to one post. They wait for the second posts
             { Posts(68, 10, one: true); var p = New(Coil("flax", 12), Coil("flax", 12), Stack("game:plank-oak", 40)); TieByHand(p, "ropewerks:coil-flax", A(68), B(68, 10)); TieByHand(p, "ropewerks:coil-flax", A(68), B(68, 10)); var had = Has(p); Hold(p, "game:plank"); bridges.OnAnchorFeedDeck(p.Player, p.Hand, At(A(68))); string said = p.Last; bool none = SpanAt(A(68)) == null && Loose(A(68), B(68, 10)).Length == 2 && Same(had, Has(p));
