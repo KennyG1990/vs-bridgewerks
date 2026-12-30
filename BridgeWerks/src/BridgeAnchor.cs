@@ -26,7 +26,7 @@ namespace BridgeWerks
             // Allow regular RopeWerks ropes that are already tied to another block to tie onto an anchor post normally.
             bool hasFreeCoil = stack?.Collectible is ItemCoil && ItemCoil.RopeOf(stack) == null;
             // With Shift a fresh coil is tied here as RopeWerks ties it anywhere, and its other end stays in the hand.
-            if (hasFreeCoil && by.Entity.Controls.Sneak) return false;
+            if (hasFreeCoil && (by.Entity.Controls.ShiftKey || by.Entity.Controls.Sneak)) return false;
             bool hasDeck = DeckMaterial.TryMatch(stack, out _);
             bool emptyHand = stack == null;
             if (!hasFreeCoil && !hasDeck && !emptyHand) return false;
@@ -73,7 +73,9 @@ namespace BridgeWerks
             {
                 var ropes = BridgeSystem.RopesAt(atlas, Api.World, Pos).ToList();
                 foreach (var r in ropes) if (Api.World.GetItem(new AssetLocation(r.Spec.Kind)) is ItemCoil c) dsc.AppendLine(c.GetHeldItemName(c.Roll(r.Full, c.StrandsOf(r), HookOps.HasSplice(r, false) && HookOps.HasSplice(r, true))));
-                dsc.AppendLine(Lang.Get(ropes.Count == 0 ? "bridgewerks:hint-anchor-string" : ropes.Count == 1 ? "bridgewerks:info-one-rope" : "bridgewerks:info-more-ropes"));
+                // The second one may be tied to the other post of this bank.
+                int all = ropes.Concat(BridgeSystem.RopesAt(atlas, Api.World, BridgeSystem.SiblingOf(Api.World.BlockAccessor, Pos))).DistinctBy(r => r.Id).Count();
+                dsc.AppendLine(Lang.Get(ropes.Count == 0 ? "bridgewerks:hint-anchor-string" : all == 1 ? "bridgewerks:info-one-rope" : "bridgewerks:info-more-ropes"));
                 return;
             }
             foreach (var sp in attached) Describe(sp, dsc);
