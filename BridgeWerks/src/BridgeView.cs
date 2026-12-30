@@ -97,7 +97,7 @@ namespace BridgeWerks
                 double chord = pA.DistanceTo(pB);
                 double needOne = Math.Round(chord * 1.06 + 0.15, 1);
                 double needTwin = Math.Round(needOne * 2.0, 1);
-                hint.Say(Lang.Get("bridgewerks:hint-preview", chord.ToString("0.#"), needOne.ToString("0.#"), needTwin.ToString("0.#")) + "\n" + (preview.Mends > 0 ? Lang.Get("bridgewerks:hint-mend", preview.Mends.ToString("0.#")) : Outlook(pA, pB)));
+                hint.Say(Lang.Get("bridgewerks:hint-preview", chord.ToString("0.#"), needOne.ToString("0.#"), needTwin.ToString("0.#")) + "\n" + (Mending(inHand, pB) ?? Outlook(pA, pB)));
                 return;
             }
 
@@ -141,6 +141,16 @@ namespace BridgeWerks
                 else if (holdsLantern || emptyHand) hint.Say(Lang.Get(aimedHasLantern ? "bridgewerks:hint-lantern-take" : "bridgewerks:hint-lantern-hang"));
             }
             else hint.Say("");
+        }
+
+        /// <summary>What to say when a bridge at the first post has lost a rope, or nothing when somebody looks at a post of another bank.</summary>
+        string Mending(ItemStack inHand, Vec3d target)
+        {
+            if (preview.Mends <= 0 || capi.World.Player.CurrentBlockSelection?.Position is { } at && capi.World.BlockAccessor.GetBlock(at) is BlockAnchor
+                && new Vec3d(preview.Mx, preview.My, preview.Mz).DistanceTo(target) > 4.5 && new Vec3d(preview.Ax, preview.Ay, preview.Az).DistanceTo(target) > 4.5) return null;
+            bool same = inHand.Collectible is not ItemCoil coil || coil.Code.ToString() == preview.MendsKind && ItemCoil.StrandsOf(inHand) == preview.MendsStrands && ItemCoil.IsSpliced(inHand) == preview.MendsSpliced;
+            return same || capi.World.GetItem(new AssetLocation(preview.MendsKind ?? "")) is not ItemCoil was ? Lang.Get("bridgewerks:hint-mend", preview.Mends.ToString("0.#"))
+                : Lang.Get("bridgewerks:hint-mend-other", was.GetHeldItemName(was.Roll(preview.Mends, preview.MendsStrands, preview.MendsSpliced)));
         }
 
         (double Across, double Rise, BlockPos Post, string Says) outlook;
@@ -596,10 +606,12 @@ namespace BridgeWerks
                 // Backstay cables: sweeping curved catenary down to Shoreline Anchorages (if built), or direct tower tie-backs!
                 if (meta.Backstays is { Length: >= 12 } bs)
                 {
-                    var bAL = new Vec3d(bs[0], bs[1], bs[2]) - t.Origin;
-                    var bAR = new Vec3d(bs[3], bs[4], bs[5]) - t.Origin;
-                    var bBL = new Vec3d(bs[6], bs[7], bs[8]) - t.Origin;
-                    var bBR = new Vec3d(bs[9], bs[10], bs[11]) - t.Origin;
+                    // Aboard a ship a stay runs down to the end of the deck, wherever the ship is now.
+                    Vec3d Foot(int k, RopeEnd end, Vec3d deck) => (end.Tie == RopeTie.Body ? deck : new Vec3d(bs[k], bs[k + 1], bs[k + 2])) - t.Origin;
+                    var bAL = Foot(0, sp.ALeft, lPts[0]);
+                    var bAR = Foot(3, sp.ARight, rPts[0]);
+                    var bBL = Foot(6, sp.BLeft, lPts[n]);
+                    var bBR = Foot(9, sp.BRight, rPts[n]);
 
                     if (slung.Left) AddSweepingBackstay(tAL, bAL, mainRad, hangRad, isGrand, ropeSkin, metalSkin, t.Origin, lPts[0].Y);
                     if (slung.Right) AddSweepingBackstay(tAR, bAR, mainRad, hangRad, isGrand, ropeSkin, metalSkin, t.Origin, rPts[0].Y);
