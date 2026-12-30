@@ -22,9 +22,13 @@ namespace BridgeWerks
             return null;
         }
 
-        /// <summary>Whether two posts stand on one bank: there are posts all the way from one to the other, and none of the two has one that is nearer than the widest step between them.</summary>
+        /// <summary>
+        /// Whether two posts stand on one bank: there are posts all the way from one to the other, and none of the two has one that is nearer than the widest step between them. Further apart than two steps in a
+        /// straight line they are two banks, even if the posts go all round what lies between.
+        /// </summary>
         public static bool One((int X, int Z) a, (int X, int Z) b, Func<(int X, int Z), bool> post)
         {
+            if (Apart(a, b) > 2 * Most) return false;
             var from = Steps(a, post);
             return from.TryGetValue(b, out double widest) && !from.Concat(Steps(b, post)).Any(p => p.Value > 0 && p.Value < widest - Same);
         }

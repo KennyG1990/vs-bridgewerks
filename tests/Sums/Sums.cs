@@ -47,6 +47,11 @@ static class Sums
         Check("no rope is strung inside one bank, and none across is refused", refused == 0 && inside == 0, $"{refused} refused across, {inside} let through on banks with even steps{first}");
         var row = Enumerable.Range(0, 20).Select(z => (X: 0, Z: z)).ToHashSet(); int odd = row.Count(p => Banks.Beside(p, (40, 0), row.Contains) is not { } n || Off(n, p) != 1) + row.Count(p => p.Z < 18 && !Banks.One(p, (0, p.Z + 2), row.Contains));
         Check("and in a row of twenty posts too", odd == 0, $"{odd} posts wrong");
+        // posts all round a basin, three apart, and single posts on piers that stand four apart
+        var ring = Enumerable.Range(0, 4).SelectMany(k => new[] { (X: 0, Z: 3 * k), (X: 9, Z: 3 * k), (X: 3 * k, Z: 0), (X: 3 * k, Z: 9) }).ToHashSet(); var piers = Enumerable.Range(0, 4).Select(k => (X: 4 * k, Z: 0)).ToHashSet();
+        var (left, right) = (Banks.Beside((0, 3), (9, 3), ring.Contains), Banks.Beside((9, 3), (0, 3), ring.Contains));
+        Check("a rope goes straight over a basin with posts all round it", !Banks.One((0, 3), (9, 3), ring.Contains) && left is { X: 0 } && right is { X: 9 } && left.Value.Z == right.Value.Z, $"beside the first {left}, beside the second {right}");
+        Check("and over piers from one shore to the other", !Banks.One((0, 0), (12, 0), piers.Contains) && Banks.One((0, 0), (4, 0), piers.Contains), $"{piers.Count} posts four apart");
     }
 
     static int Main()
