@@ -258,9 +258,10 @@ namespace BridgeWerks
                     return;
                 }
                 // Where no bridge hangs, an empty hand is for the rope that is tied here: take hold of it and climb across.
-                // With Ctrl on the knot of another rope it is that one, and RopeWerks coils it up.
-                bool other = stack == null && ctrl && InView(me, bsel, true) is { Bridge: null, Knot: true };
-                if (stack == null && !other && (BridgeSystem.FindSpansAt(atlas, bp).Any() || ctrl && BridgeSystem.RopesAt(atlas, capi.World, bp).Any()))
+                // With Ctrl or Shift on the knot of another rope it is that one, and RopeWerks coils it up or opens the knot.
+                bool other = stack == null && (ctrl || sneak) && InView(me, bsel, true) is { Bridge: null, Knot: true };
+                if (other) return;
+                if (stack == null && (BridgeSystem.FindSpansAt(atlas, bp).Any() || ctrl && BridgeSystem.RopesAt(atlas, capi.World, bp).Any()))
                 {
                     e.Handled = true;
                     net.SendPacket(new BridgeActPacket

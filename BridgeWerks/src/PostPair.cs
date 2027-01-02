@@ -171,7 +171,7 @@ namespace BridgeWerks
             // The other end of a rope that is tied by hand goes to the post as well, for there a bridge looks for it. Its first end comes by BridgeView, for with Shift nobody asks this block.
             // With Shift it is thrown. Behind a grapnel the button hauls until that holds, and with Ctrl it is shaken loose. From afar, in creative mode, it is thrown too. All of that is for RopeWerks.
             if (ItemCoil.RopeOf(byPlayer?.InventoryManager?.ActiveHotbarSlot?.Itemstack) is not { } id || byPlayer.Entity?.Controls is not { } keys || keys.Sneak || keys.ShiftKey || world.Api.ObjectCache.TryGetValue("atlasphysics.api", out var raw) == false || raw is not IAtlasPhysicsApi atlas) return false;
-            if (atlas.GetRope(id) is { } rope && HookOps.HasToken(rope.Note, "grapnelA") && (rope.A.Tie == RopeTie.Loose || keys.CtrlKey || keys.Sprint && !keys.TriesToMove)) return false;
+            if (atlas.GetRope(id) is { } rope && Fluke.Has(rope, false) && (rope.A.Tie == RopeTie.Loose || keys.CtrlKey || keys.Sprint && !keys.TriesToMove)) return false;
             var eye = (atlas.PosInWorld(byPlayer.Entity) ?? byPlayer.Entity.Pos).XYZ.Add(byPlayer.Entity.LocalEyePos.X, byPlayer.Entity.LocalEyePos.Y, byPlayer.Entity.LocalEyePos.Z); var hit = blockSel.HitPosition ?? new Vec3d(.5, .5, .5);
             var there = atlas.TryFindAboard(blockSel.Position, out var ship, out var cell) ? ship.LocalToWorld(new Vec3d(cell.X + hit.X, cell.Y + hit.Y, cell.Z + hit.Z)) : new Vec3d(blockSel.Position.X + hit.X, blockSel.Position.InternalY + hit.Y, blockSel.Position.Z + hit.Z);
             if (there.DistanceTo(eye) >= RopeSystem.Reach) return false;

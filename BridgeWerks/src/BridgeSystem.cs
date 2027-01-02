@@ -511,7 +511,7 @@ namespace BridgeWerks
             foreach (var r in atlas.Ropes)
             {
                 if (!TiedTo(r.A, post, atlas) && !TiedTo(r.B, post, atlas)) continue;
-                if (r.Spec is not { Straight: false, Grip: RopeGrip.Rope } || r.Guides is { Count: > 0 } || RopeSystem.OnWinch(r) || HookOps.HasToken(r.Note, "grapnelA") || HookOps.HasToken(r.Note, "grapnelB")) continue;
+                if (r.Spec is not { Straight: false, Grip: RopeGrip.Rope } || r.Guides is { Count: > 0 } || RopeSystem.OnWinch(r) || Fluke.On(r)) continue;
                 bool unseen = known || HookOps.HasToken(r.Note, FirstCable);
                 if (OnPost(r.A, atlas, world, unseen) && OnPost(r.B, atlas, world, unseen) && !atlas.Spans.Any(s => s.LeftRopeId == r.Id || s.RightRopeId == r.Id)) yield return r;
             }
@@ -521,7 +521,7 @@ namespace BridgeWerks
         IRope FirstCableAt(BlockPos post) => Atlas.Ropes.FirstOrDefault(r => HookOps.HasToken(r.Note, FirstCable) && (TiedTo(r.A, post, Atlas) || TiedTo(r.B, post, Atlas)) && StillOurs(r)) ?? RopesAt(Atlas, sapi.World, post).FirstOrDefault();
 
         /// <summary>What is left of a first cable is still one while its other end lies loose. Tied to anything else, or thrown with a grapnel, it is a rope like any other.</summary>
-        bool StillOurs(IRope r) => !HookOps.HasToken(r.Note, "grapnelA") && !HookOps.HasToken(r.Note, "grapnelB") && new[] { r.A, r.B }.All(e => e.Tie == RopeTie.Loose || OnPost(e, Atlas, sapi.World, unseen: true));
+        bool StillOurs(IRope r) => !Fluke.On(r) && new[] { r.A, r.B }.All(e => e.Tie == RopeTie.Loose || OnPost(e, Atlas, sapi.World, unseen: true));
 
         /// <summary>The ropes between two banks. It does not matter which of the posts they are tied to. That these are posts is known, also of a bank that is out of sight by now.</summary>
         List<IRope> RopesBetween(BlockPos a, BlockPos a2, BlockPos b, BlockPos b2)
@@ -530,6 +530,19 @@ namespace BridgeWerks
         }
 
         bool On(RopeEnd e, BlockPos p, BlockPos q) => TiedTo(e, p, Atlas) || q != null && TiedTo(e, q, Atlas);
+
+        bool SameBank(RopeEnd l, RopeEnd r, BlockPos p, BlockPos q) =>
+            q != null && (TiedTo(l, p, Atlas) && TiedTo(r, q, Atlas) || TiedTo(l, q, Atlas) && TiedTo(r, p, Atlas));
+
+        /// <summary>Whether this whole bridge already spans the same two banks (or the same two posts for a bridge of three ropes).</summary>
+        bool SameBridge(ISpan s, BlockPos a, BlockPos a2, BlockPos b, BlockPos b2, bool vbridge)
+        {
+            if (!Ours(s) || s.State != SpanState.Intact) return false;
+            if (vbridge) return s.Spec.Style == SpanStyle.VBridge && (TiedTo(s.ALeft, a, Atlas) && TiedTo(s.BLeft, b, Atlas) || TiedTo(s.ALeft, b, Atlas) && TiedTo(s.BLeft, a, Atlas));
+            if (s.Spec.Style == SpanStyle.VBridge) return false;
+            return SameBank(s.ALeft, s.ARight, a, a2) && SameBank(s.BLeft, s.BRight, b, b2)
+                || SameBank(s.ALeft, s.ARight, b, b2) && SameBank(s.BLeft, s.BRight, a, a2);
+        }
 
         // ------------------------------------------------------------ A new rope for one that tore
 
@@ -632,13 +645,9 @@ namespace BridgeWerks
         /// <summary>Somebody climbs on it, so it has to stay where it is.</summary>
         bool InUse(IServerPlayer by, IRope r)
         {
-            foreach (var p in sapi.World.AllOnlinePlayers)
-            {
-                if (p?.Entity is not { } e || !Atlas.IsOnRope(e.EntityId)) continue;
-                var at = Atlas.PosInWorld(e).XYZ; double y = Math.Max(1, e.LocalEyePos.Y);
-                for (double s = 0; s <= r.Length; s += .5) { var q = r.PointAt(s); if (at.HorizontalSquareDistanceTo(q.X, q.Z) < 1 && q.Y > at.Y - .5 && q.Y < at.Y + y + 1) { Err(by, "in-use"); return true; } }
-            }
-            return false;
+            if (sapi.ModLoader.GetModSystem<RopeSystem>()?.InUse(r) != true) return false;
+            Err(by, "in-use");
+            return true;
         }
 
         /// <summary>Whoever works on a bridge has to be allowed to build at both of its ends. A claim that lets everybody use things does not give its bridges away.</summary>
@@ -747,6 +756,13 @@ namespace BridgeWerks
             }
 
             if (!sneak && WiderThanLong(chord, sess.AnchorA, sess.PairedA, sel.Position, sibB)) { Err(by, "wider-than-long"); return true; }
+
+            if (Atlas.Spans.Any(s => SameBridge(s, sess.AnchorA, sess.PairedA, sel.Position, sibB, sneak)))
+            {
+                Arrived();
+                Err(by, "already-bridge");
+                return true;
+            }
 
             // Dynamic procedural cable length (no arbitrary cap!): natural ~6% initial sag (auto-splices matching coils across inventory!)
             double neededOne = CableFor(chord);
@@ -1299,8 +1315,11 @@ namespace BridgeWerks
             if (FirstCableAt(sel.Position) is { } first)
             {
                 if (!MayWork(by, first.A, first.B) || InUse(by, first)) return true;
-                // A rope that somebody tied may hold something, a ship for example. RopeWerks does not untie it under load either.
-                if (!HookOps.HasToken(first.Note, FirstCable) && first.Tension > RopeSystem.Untie) { Err(by, "under-load", (first.Tension / Rigger.Gravity).ToString("0")); return true; }
+                if (!HookOps.HasToken(first.Note, FirstCable))
+                {
+                    sapi.ModLoader.GetModSystem<RopeSystem>()?.CoilUp(by, first, TiedTo(first.B, sel.Position, Atlas));
+                    return true;
+                }
                 TakeUp(by, first);
                 if (CoilOf(first) is { } kind && by.WorldData.CurrentGameMode != EnumGameMode.Creative) GiveBackCoil(by, first.Spec.Kind, first.Full, kind.StrandsOf(first), IsSpliced(first), by.Entity.Pos.XYZ);
                 Tell(by, "cancelled");

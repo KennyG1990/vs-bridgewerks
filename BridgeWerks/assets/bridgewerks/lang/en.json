@@ -31,6 +31,7 @@
   "start-string-one": "The rope is tied. Walk to the post on the other side and right click it with the coil and Ctrl: from one post hangs a bridge of three ropes. A bridge with a deck needs a second post on each bank, 2 to 4 blocks beside the first at the same height. Right click this post again to take the rope back.",
   "cancelled": "You take the rope back.",
   "no-bridge": "The rope does not hold between these two posts. You keep it.",
+  "already-bridge": "A bridge hangs here already.",
   "too-close": "The posts have to be at least 2 blocks apart.",
   "same-bank": "These two posts stand at most 4 blocks apart at the same height, so they are the two posts of one bank. Go to a post on the other side. If they stand on two banks, each bank needs a second post beside its first.",
   "second-post-not-yours": "A second post stands there, but on land where you may not build, so no rope is tied to it. Set another one 2 to 4 blocks to the side of the rope.",
