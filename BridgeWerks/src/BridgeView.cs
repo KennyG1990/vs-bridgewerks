@@ -193,28 +193,33 @@ namespace BridgeWerks
         }
 
         /// <summary>
-        /// The bridge the crosshair is on, or no bridge when it is on another rope, and whether it is on a knot. Nothing behind a block counts, and no bridge behind another rope.
-        /// With something in the hand only the knots of a bridge count.
+        /// The bridge the crosshair is on, or no bridge when it is on another rope, together with the rope and whether it is on a knot.
+        /// Nothing behind a block counts, and no bridge behind another rope. With something in the hand only the knots of a bridge count.
         /// </summary>
-        (ISpan Bridge, bool Knot) InView(EntityPlayer me, BlockSelection bsel, bool emptyHand)
+        (ISpan Bridge, IRope Rope, bool Knot) InView(EntityPlayer me, BlockSelection bsel, bool emptyHand)
         {
             var eye = me.Pos.XYZ.AddCopy(me.LocalEyePos.X, me.LocalEyePos.Y, me.LocalEyePos.Z);
             var view = me.Pos.GetViewVector();
             var look = new Vec3d(view.X, view.Y, view.Z);
-            double best = Math.Min(BridgeSystem.Reach, capi.World.Player.WorldData.PickingRange);
-            if (bsel is { Position: { } wall, HitPosition: { } h } && !atlas.TryFindAboard(wall, out _, out _)) best = Math.Min(best, new Vec3d(wall.X + h.X, wall.InternalY + h.Y, wall.Z + h.Z).DistanceTo(eye) + .35);
+            double wallBest = Math.Min(BridgeSystem.Reach, capi.World.Player.WorldData.PickingRange);
+            if (bsel is { Position: { } wall, HitPosition: { } h } && !atlas.TryFindAboard(wall, out _, out _))
+                wallBest = Math.Min(wallBest, new Vec3d(wall.X + h.X, wall.InternalY + h.Y, wall.Z + h.Z).DistanceTo(eye) + .35);
+            double spanBest = wallBest;
             ISpan span = null;
-            if (emptyHand) foreach (var sp in atlas.Spans) if (BridgeSystem.Ours(sp) && sp.Nearest(eye, look, best, out _, out _, out double away)) { best = away; span = sp; }
+            if (emptyHand) foreach (var sp in atlas.Spans) if (BridgeSystem.Ours(sp) && sp.Nearest(eye, look, spanBest, out _, out _, out double away)) { spanBest = away; span = sp; }
             IRope hit = null; double hitAlong = 0, close = 1;
             foreach (var rope in atlas.Ropes)
             {
-                if (!rope.Nearest(eye, look, best, out double along, out double near, out double beside)) continue;
-                double wide = Math.Max(rope.Spec.Thickness / 2 + .05, along < .35 || along > rope.Length - .35 ? .25 : 0) + near * .025;
+                if (!rope.Nearest(eye, look, wallBest, out double along, out double near, out double beside)) continue;
+                if (RopeSystem.OnWinch(rope) && along > rope.Length - .5) continue;
+                double wide = (rope.Spec.Grip == RopeGrip.Ladder ? .28 : rope.Spec.Thickness / 2 + .05) + near * .025;
+                if (along < .35 || along > rope.Length - .35) wide = Math.Max(wide, .25);
                 if (beside / wide < close) (close, hit, hitAlong) = (beside / wide, rope, along);
             }
-            if (hit == null) return (span, false);
-            bool knot = hitAlong < .6 || hitAlong > hit.Length - .6;
-            return (emptyHand || knot ? atlas.Spans.FirstOrDefault(sp => BridgeSystem.Ours(sp) && (sp.LeftRopeId == hit.Id || sp.RightRopeId == hit.Id)) : null, knot);
+            if (hit == null) return (span, null, false);
+            double nearEnd = hit.Length < 2 ? hit.Length * .3 : .55;
+            bool knot = hitAlong < nearEnd || hitAlong > hit.Length - nearEnd;
+            return (emptyHand || knot ? atlas.Spans.FirstOrDefault(sp => BridgeSystem.Ours(sp) && (sp.LeftRopeId == hit.Id || sp.RightRopeId == hit.Id)) : null, hit, knot);
         }
 
         void OnMouseDown(MouseEvent e)
@@ -259,7 +264,13 @@ namespace BridgeWerks
                 }
                 // Where no bridge hangs, an empty hand is for the rope that is tied here: take hold of it and climb across.
                 // With Ctrl or Shift on the knot of another rope it is that one, and RopeWerks coils it up or opens the knot.
-                bool other = stack == null && (ctrl || sneak) && InView(me, bsel, true) is { Bridge: null, Knot: true };
+                bool other = false;
+                if (stack == null && (ctrl || sneak) && atlas.Climbing == null && InView(me, bsel, true) is { Bridge: null, Rope: { } rope, Knot: true })
+                {
+                    other = ctrl
+                        ? !RopeSystem.IsHarpoonRope(rope)
+                        : !RopeSystem.IsHarpoonRope(rope) && rope.Spec.Grip != RopeGrip.Ladder && !rope.Spec.Straight && !RopeSystem.OnWinch(rope);
+                }
                 if (other) return;
                 if (stack == null && (BridgeSystem.FindSpansAt(atlas, bp).Any() || ctrl && BridgeSystem.RopesAt(atlas, capi.World, bp).Any()))
                 {

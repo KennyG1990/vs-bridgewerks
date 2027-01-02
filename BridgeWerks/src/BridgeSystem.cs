@@ -534,12 +534,17 @@ namespace BridgeWerks
         bool SameBank(RopeEnd l, RopeEnd r, BlockPos p, BlockPos q) =>
             q != null && (TiedTo(l, p, Atlas) && TiedTo(r, q, Atlas) || TiedTo(l, q, Atlas) && TiedTo(r, p, Atlas));
 
-        /// <summary>Whether this whole bridge already spans the same two banks (or the same two posts for a bridge of three ropes).</summary>
+        /// <summary>Whether this whole bridge already spans the same two banks (or shares a pair of posts with a bridge of three ropes).</summary>
         bool SameBridge(ISpan s, BlockPos a, BlockPos a2, BlockPos b, BlockPos b2, bool vbridge)
         {
             if (!Ours(s) || s.State != SpanState.Intact) return false;
-            if (vbridge) return s.Spec.Style == SpanStyle.VBridge && (TiedTo(s.ALeft, a, Atlas) && TiedTo(s.BLeft, b, Atlas) || TiedTo(s.ALeft, b, Atlas) && TiedTo(s.BLeft, a, Atlas));
-            if (s.Spec.Style == SpanStyle.VBridge) return false;
+            if (s.Spec.Style == SpanStyle.VBridge)
+                return vbridge
+                    ? TiedTo(s.ALeft, a, Atlas) && TiedTo(s.BLeft, b, Atlas) || TiedTo(s.ALeft, b, Atlas) && TiedTo(s.BLeft, a, Atlas)
+                    : On(s.ALeft, a, a2) && On(s.BLeft, b, b2) || On(s.ALeft, b, b2) && On(s.BLeft, a, a2);
+            if (vbridge)
+                return (TiedTo(s.ALeft, a, Atlas) || TiedTo(s.ARight, a, Atlas)) && (TiedTo(s.BLeft, b, Atlas) || TiedTo(s.BRight, b, Atlas))
+                    || (TiedTo(s.ALeft, b, Atlas) || TiedTo(s.ARight, b, Atlas)) && (TiedTo(s.BLeft, a, Atlas) || TiedTo(s.BRight, a, Atlas));
             return SameBank(s.ALeft, s.ARight, a, a2) && SameBank(s.BLeft, s.BRight, b, b2)
                 || SameBank(s.ALeft, s.ARight, b, b2) && SameBank(s.BLeft, s.BRight, a, a2);
         }
@@ -1020,6 +1025,7 @@ namespace BridgeWerks
                 if (RopesBetween(post, post2, far, far2).FirstOrDefault(r => r.Id != one.Id && Alike(r, coil, strands, spliced)) is not { } two) continue;
                 if (post2 == null || far2 == null) { Err(by, "two-ropes-four-posts"); return null; }
                 if (WiderThanLong(here.DistanceTo(there), post, post2, far, far2)) { Err(by, "wider-than-long"); return null; }
+                if (Atlas.Spans.Any(s => SameBridge(s, post, post2, far, far2, false))) { Err(by, "already-bridge"); return null; }
                 if (!MayWork(by, one.A, one.B, two.A, two.B) || InUse(by, one) || InUse(by, two)) return null;
                 var cable = MadeFast(coil.SpecOf(coil.Roll(one.Full, strands)), spliced); var lay = LayOut(post, post2, far, far2, here, there, cable);
                 return Join(by, null, coil, 0, strands, spliced, cable, lay, CableFor(lay.Chord), one, two);

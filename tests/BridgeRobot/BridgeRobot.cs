@@ -383,11 +383,20 @@ namespace BridgeRobot
               Check("short ropes make a flatter bridge and no rope out of nothing", length is > 10 and < 10.4 && Same(had, Has(p), .15), $"{length:0.00} blocks a side from coils of 10.3; before {Line(had)}; after {Line(Has(p))}"); }
             { Posts(44, 10); var p = New(Coil("flax", 24), Coil("flax", 24), Stack("game:plank-oak", 40)); var s = String(p, 44, 10); int spans = atlas.Spans.Count; var had = Has(p); Hold(p, "ropewerks:coil"); Coils(p, A(44)); Coils(p, B(44, 10)); var left = Loose(A(44), B(44, 10)); string toldDeck = p.Last;
               bool refusedDeck = s != null && atlas.GetSpan(s.Id) != null && atlas.Spans.Count == spans && left.Length == 0 && toldDeck == "bridgewerks-already-bridge" && Same(had, Has(p), .01);
+              var p1c = New(Coil("flax", 12)); var had1c = Has(p1c); Coils(p1c, A(44)); Coils(p1c, B(44, 10)); string told1c = p1c.Last;
+              bool refused1c = atlas.Spans.Count == spans && Loose(A(44), B(44, 10)).Length == 0 && told1c == "bridgewerks-already-bridge" && Same(had1c, Has(p1c), .01);
+              var hadVx = Has(p); Coils(p, A(44)); Coils(p, B(44, 10), true); string toldVx = p.Last;
+              bool refusedVx = atlas.Spans.Count == spans && toldVx == "bridgewerks-already-bridge" && Same(hadVx, Has(p), .01);
               Hold(p, "nothing"); bridges.OnAnchorDismantle(p.Player, At(A(44)));
               var v = String(p, 44, 10, ctrl: true); int vSpans = atlas.Spans.Count; var hadV = Has(p); Coils(p, A(44)); Coils(p, B(44, 10), true); string toldV = p.Last;
               bool refusedV = v != null && atlas.GetSpan(v.Id) != null && atlas.Spans.Count == vSpans && toldV == "bridgewerks-already-bridge" && Same(hadV, Has(p), .01);
+              var hadDx = Has(p); Coils(p, A(44)); Coils(p, B(44, 10), false); string toldDx = p.Last;
+              bool refusedDx = atlas.Spans.Count == vSpans && Loose(A(44), B(44, 10)).Length == 0 && toldDx == "bridgewerks-already-bridge" && Same(hadDx, Has(p), .01);
+              var ft = New(Coil("flax", 12), Coil("flax", 12), Stack("game:plank-oak", 10)); TieByHand(ft, "ropewerks:coil-flax", A(44), B(44, 10)); TieByHand(ft, "ropewerks:coil-flax", A(44), B(44, 10)); Hold(ft, "game:plank"); bridges.OnAnchorFeedDeck(ft.Player, ft.Hand, At(A(44))); string toldFt = ft.Last;
+              bool refusedFt = atlas.Spans.Count == vSpans && toldFt == "bridgewerks-already-bridge" && Has(ft).GetValueOrDefault("game:plank-oak") == 10;
+              foreach (var r in atlas.Ropes.Where(r => v != null && r.Id != v.LeftRopeId && (A(44).Equals(r.A.Cell) || A(44).Equals(r.B.Cell))).ToList()) atlas.RemoveRope(r.Id);
               Hold(p, "nothing"); bridges.OnAnchorDismantle(p.Player, At(A(44)));
-              Check("a rope over a whole bridge is refused and keeps the coil whole", refusedDeck && refusedV, $"deck refused {refusedDeck} ({toldDeck}), v-bridge refused {refusedV} ({toldV}), {left.Length} loose ropes");
+              Check("a rope over a whole bridge is refused and keeps the coil whole", refusedDeck && refused1c && refusedVx && refusedV && refusedDx && refusedFt, $"deck {refusedDeck} ({toldDeck}), 1-cable {refused1c} ({told1c}), v-over-deck {refusedVx} ({toldVx}), v {refusedV} ({toldV}), deck-over-v {refusedDx} ({toldDx}), two-ropes-over-v {refusedFt} ({toldFt})");
               var g = New(Coil("flax", 12)); TieByHand(g, "ropewerks:coil-flax", A(44), B(44, 10)); var fluked = atlas.Ropes.FirstOrDefault(r => A(44).Equals(r.A.Cell) || A(44).Equals(r.B.Cell));
               if (fluked != null) fluked.Note = HookOps.AddToken(fluked.Note, Fluke.A); var q = New(Coil("flax", 12)); Coils(q, A(44)); Coils(q, B(44, 10)); bool noJoin = SpanAt(A(44)) == null;
               foreach (var r in atlas.Ropes.Where(r => A(44).Equals(r.A.Cell) || A(44).Equals(r.B.Cell)).ToList()) atlas.RemoveRope(r.Id);
